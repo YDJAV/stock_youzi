@@ -1,0 +1,279 @@
+/* ============================================================
+   游资动向 iOS 手机版样式
+   原页面是 1200px 宽的桌面三栏布局，这里改成单栏 + 页签 + 返回栈
+   ============================================================ */
+
+html, body {
+    height: 100%;
+    background: #000;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+}
+
+body {
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    font-size: 13px;
+    touch-action: manipulation;
+    padding-top: env(safe-area-inset-top) !important;
+    background: #000;
+}
+
+/* ---------- 顶部标题栏 ---------- */
+/* 原页面 changeStyle() 会把 #title 压成 20px、#content 顶到 35px、left 5px，
+   这里全部用 !important 覆盖行内样式 */
+#title {
+    flex: 0 0 auto;
+    margin: 0 !important;
+    padding: 6px 10px 6px 10px;
+    background: #000;
+    border-bottom: 1px solid #202020;
+    height: auto !important;
+    width: 100% !important;
+    left: 0 !important;
+    position: relative !important;
+    z-index: 10;
+}
+#title > div {
+    display: block !important;
+    height: auto !important;
+}
+#mHead { display: block; width: 100%; }
+
+#mHead .m-r1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 7px;
+}
+#mHead .m-r1 font {
+    font-size: 17px !important;
+    letter-spacing: 1.5px;
+    flex: 0 0 auto;
+}
+
+#mHead .m-r2 {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 7px;
+}
+#mHead .m-r2 a {
+    flex: 1 1 0;
+    text-align: center;
+    padding: 8px 0;
+    font-size: 14px;
+    line-height: 1;
+    color: #cfcfcf;
+    background: #0c0c0c;
+    border: 1px solid #242424;
+    border-radius: 6px;
+    text-decoration: none;
+}
+#mHead .m-r2 a.active {
+    color: #ffb74d;
+    border-color: #6b5220;
+    background: #1a1305;
+    font-weight: bold;
+}
+
+#mHead .m-r3 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#mHead .date-bar {
+    margin-left: 0 !important;
+    gap: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+}
+#mHead .date-bar input#PriceDate {
+    width: 122px !important;
+    height: 30px !important;
+    font-size: 14px !important;
+    text-align: center;
+    letter-spacing: 0.5px;
+}
+#mHead .date-bar .nav-btn,
+#mHead .date-bar .today-btn {
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+    line-height: 1;
+}
+
+/* ---------- 搜索框 ---------- */
+#searchBox {
+    position: static !important;
+    right: auto !important;
+    top: auto !important;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto !important;
+}
+#searchBox #searchInput {
+    width: 100% !important;
+    height: 32px !important;
+    font-size: 13px !important;
+    padding: 0 10px !important;
+    border-radius: 6px;
+}
+#searchPopup {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    top: 56px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 56vh !important;
+    border-radius: 8px;
+    z-index: 20000;
+}
+.search-item {
+    padding: 11px 12px !important;
+    font-size: 13.5px !important;
+    white-space: normal !important;
+}
+
+/* ---------- 内容区：单栏 ---------- */
+#content {
+    flex: 1 1 auto;
+    height: auto !important;
+    top: auto !important;
+    left: 0 !important;
+    width: 100% !important;
+    font-size: 13px !important;
+    overflow: hidden !important;
+    border: none !important;
+    padding: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    position: relative !important;
+}
+#content > div { flex-shrink: 1; }
+
+.col-panel {
+    width: 100% !important;
+    float: none !important;
+    border: none !important;
+    border-left: none !important;
+    border-right: none !important;
+    height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: auto !important;   /* 宽表格（股票/机构）可横向滑动查看后几列 */
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+/* ---------- 表格 ---------- */
+table,
+.detail-table {
+    font-size: 13px !important;
+    table-layout: fixed;
+}
+th, td {
+    padding: 9px 5px !important;
+    line-height: 1.35;
+}
+th { font-size: 12.5px !important; }
+
+/* 明细/列表表格：压缩内边距，给金额列留够宽度，避免“净额”被右边缘裁掉 */
+#content table { width: 100% !important; }
+#content table th,
+#content table td { padding-left: 3px !important; padding-right: 3px !important; }
+#content table th:nth-child(1),
+#content table td:nth-child(1) { width: 24px !important; font-size: 11px !important; padding-left: 1px !important; }
+#content table th:nth-child(n+3) { font-size: 11.5px !important; padding-left: 1px !important; padding-right: 1px !important; }
+#content table td:nth-child(n+3) { font-size: 12px !important; white-space: nowrap !important; padding-left: 1px !important; padding-right: 1px !important; }
+#content table td:nth-child(2) { word-break: break-all; }
+
+/* 宽表格横向滑动提示 */
+.m-scroll-hint {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: 0;
+    padding: 4px 0;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8a8a8a;
+    background: rgba(0, 0, 0, 0.88);
+    border-bottom: 1px solid #1c1c1c;
+}
+
+/* 明细表固定列宽，防止营业部名把表格撑爆 */
+.detail-table { width: 100% !important; }
+
+/* 营业部排行：名称列要宽，数字列收紧 */
+#营业部 table th:nth-child(1), #营业部 table td:nth-child(1) { width: 56% !important; }
+#营业部 table th:nth-child(2), #营业部 table td:nth-child(2) { width: 26% !important; }
+#营业部 table th:nth-child(3), #营业部 table td:nth-child(3) { width: 18% !important; }
+
+/* 股票/机构列表列多，给足宽度后横向滑动查看 */
+#股票 table, #机构 table { min-width: 620px !important; }
+#股票 table th:nth-child(1), #股票 table td:nth-child(1),
+#机构 table th:nth-child(1), #机构 table td:nth-child(1) { width: 58px !important; }
+#股票 table th:nth-child(2), #股票 table td:nth-child(2),
+#机构 table th:nth-child(2), #机构 table td:nth-child(2) { width: 78px !important; }
+
+/* ---------- 卡片网格 ---------- */
+.yzy-board-box {
+    margin: 8px 8px 10px 8px !important;
+    padding: 8px 6px !important;
+    border-radius: 6px;
+}
+.yzy-board-title {
+    font-size: 13.5px !important;
+    padding-bottom: 4px;
+}
+.yzy-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 5px !important;
+}
+.yzy-stock-item {
+    padding: 7px 4px !important;
+    font-size: 13px !important;
+    line-height: 1.4;
+    border-radius: 4px;
+    background: #0b0b0b;
+}
+.yzy-stock-item .name { display: inline; }
+
+/* ---------- 明细头部 ---------- */
+.lhb-detail { padding: 0 8px 12px 8px !important; margin-bottom: 0 !important; border: none !important; }
+.lhb-detail-header { padding: 10px 0 6px 0 !important; }
+.lhb-detail-header .title { font-size: 16px !important; }
+.lhb-detail-header .summary { font-size: 12.5px !important; line-height: 1.7; }
+
+/* ---------- 返回按钮 ---------- */
+#mBack {
+    display: none;
+    position: fixed;
+    left: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 30000;
+    padding: 10px 16px;
+    font-size: 14px;
+    color: #ffb74d;
+    background: rgba(18,18,18,0.94);
+    border: 1px solid #6b5220;
+    border-radius: 22px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.8);
+    align-items: center;
+    gap: 4px;
+}
+#mBack:active { background: #241a06; }
+
+/* ---------- 日历弹层 ---------- */
+#calPopup { z-index: 30000 !important; }
+#calPopup td, #calPopup th { padding: 8px 4px !important; font-size: 13px !important; }
+
+/* ---------- 加载/空状态 ---------- */
+.empty-detail, .empty-detail * { font-size: 13px !important; line-height: 1.9; padding: 18px 12px; }
