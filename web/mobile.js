@@ -216,6 +216,123 @@
         return { stage: stage, tap: userTap, inGetSource: inGetSource, wrapped: !!(window.lhb && window.lhb.__wrapped) };
     };
 
+    /* 允许其他模块（如题材页）直接把界面推到某一层 */
+    window.__LHB_SET_STAGE__ = function (s) {
+        if (s !== 'list' && s !== 'biz' && s !== 'stock') return;
+        stage = s;
+        suppressUntil = Date.now() + 600;
+        applyStage();
+    };
+
+    /* ---------- 手势：下拉刷新 / 右滑返回 / 长按复制 ---------- */
+    function currentPanel() {
+        var c = document.getElementById('content');
+        if (!c) return null;
+        for (var i = 0; i < c.children.length; i++) {
+            if (c.children[i].style.display !== 'none') return c.children[i];
+        }
+        return c.children[0] || null;
+    }
+
+    function refreshCurrent() {
+        try {
+            suppressUntil = Date.now() + 800;
+            getSource(typeof window.fs === 'number' ? window.fs : 1);
+            showTip('已刷新');
+        } catch (e) { log('refresh fail ' + e.message); }
+    }
+
+    var tipEl = null;
+    function showTip(msg) {
+        try {
+            if (!tipEl) {
+                tipEl = document.createElement('div');
+                tipEl.id = 'mTip';
+                document.body.appendChild(tipEl);
+            }
+            tipEl.textContent = msg;
+            tipEl.style.opacity = '1';
+            clearTimeout(tipEl.__t);
+            tipEl.__t = setTimeout(function () { tipEl.style.opacity = '0'; }, 1200);
+        } catch (e) {}
+    }
+
+    function copyText(text) {
+        text = (text || '').trim();
+        if (!text) return false;
+        try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, ta.value.length);
+            var ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) { showTip('已复制 ' + text); return true; }
+        } catch (e) {}
+        return false;
+    }
+
+    function bindGestures() {
+        var content = document.getElementById('content');
+        if (!content || content.__gestureBound) return;
+        content.__gestureBound = true;
+
+        var startX = 0, startY = 0, startT = 0, pulling = false, dx = 0, dy = 0, moved = false;
+        var longTimer = null, longTarget = null;
+
+        content.addEventListener('touchstart', function (e) {
+            if (e.touches.length !== 1) return;
+            var t = e.touches[0];
+            startX = t.clientX; startY = t.clientY; startT = Date.now();
+            pulling = false; dx = 0; dy = 0; moved = false;
+
+            longTarget = e.target;
+            clearTimeout(longTimer);
+            longTimer = setTimeout(function () {
+                if (moved) return;
+                var cell = longTarget;
+                var txt = cell && cell.textContent ? cell.textContent.trim() : '';
+                if (txt && txt.length < 60) copyText(txt);
+            }, 650);
+        }, { passive: true });
+
+        content.addEventListener('touchmove', function (e) {
+            if (e.touches.length !== 1) return;
+            var t = e.touches[0];
+            dx = t.clientX - startX;
+            dy = t.clientY - startY;
+            if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+                moved = true;
+                clearTimeout(longTimer);
+            }
+            var p = currentPanel();
+            if (p && p.scrollTop <= 0 && dy > 12 && Math.abs(dy) > Math.abs(dx)) pulling = true;
+        }, { passive: true });
+
+        content.addEventListener('touchend', function (e) {
+            clearTimeout(longTimer);
+            if (pulling && dy > 70 && Date.now() - startT < 1500) {
+                pulling = false;
+                refreshCurrent();
+                return;
+            }
+            if (!moved && dy < 6 && Math.abs(dx) < 6) return;   // 是点击，交给原逻辑
+
+            /* 右滑返回：仅在明细层生效，且横向位移明显大于纵向；
+               表格本身可以横向滚动时不抢手势 */
+            var pnl = currentPanel();
+            var canScrollX = pnl && pnl.scrollWidth > pnl.clientWidth + 4;
+            if (dx > 70 && Math.abs(dx) > Math.abs(dy) * 1.6 && stage !== 'list' && !canScrollX) {
+                e.preventDefault();
+                if (stage === 'stock' && document.getElementById('yybgp')) stage = 'biz';
+                else stage = 'list';
+                applyStage();
+            }
+        }, false);
+    }
+
     var tries = 0;
     var booted = false;
 
@@ -230,6 +347,7 @@
         wrap('getSource', 'list');
         wrap('lhb', 'stock');
         wrap('yybgp', 'biz');
+        bindGestures();
 
         stage = 'list';
         applyStage();

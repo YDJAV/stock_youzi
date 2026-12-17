@@ -1848,12 +1848,13 @@ var YYZ_TAG_LIST = [
             var p2 = "<a href='javascript:void(0)' id='px2' onclick='getSource(2)'>机构</a>";
             var p4 = "<a href='javascript:void(0)' id='px4' onclick='getSource(4)'>营业部</a>";
             var p5 = "<a href='javascript:void(0)' id='px5' onclick='getSource(5)'>游资</a>";
+            var p6 = "<a href='javascript:void(0)' id='px6' onclick='getSource(6)'>题材</a>";
             // ★ 标题栏采用绝对定位，确保搜索框固定在最右侧不会被左侧内容挤出屏幕
             div.innerHTML =
                 '<div style="position:relative;display:flex;align-items:center;justify-content:space-between;width:100%;height:24px;">' +
                     '<div style="display:flex;align-items:center;min-width:0;overflow:hidden;padding-right:160px;white-space:nowrap;">' +
                         '<font size="4" style="color:#ffd740;font-weight:bold;letter-spacing:2px;">游资动向</font>' +
-                        '<font size="2" style="color:#e0e0e0;">（ ' + p1 + ' ' + p3 + ' ' + p2 + ' ' + p5 + ' ' + p4 + '）</font>' +
+                        '<font size="2" style="color:#e0e0e0;">（ ' + p1 + ' ' + p3 + ' ' + p2 + ' ' + p5 + ' ' + p4 + ' ' + p6 + '）</font>' +
                         '<span class="date-bar">' +
                             '<span class="nav-btn" onclick="prev();" title="上一交易日">←</span>' +
                             '<input type="text" id="PriceDate" name="PriceDate" value="' + tt + '" ' +
@@ -2283,6 +2284,20 @@ var YYZ_TAG_LIST = [
                 div.appendChild(newDiv1);
 
                 loadYYZRank(newDiv, newDiv1, token);
+                appReady = true;
+            } else if (p == 6) {
+                ids = "题材";
+                var newDiv = document.createElement("div");
+                newDiv.id = "题材";
+                newDiv.className = "fixedBox col-panel";
+                newDiv.style.cssText = "width:100%;border:none;";
+                div.appendChild(newDiv);
+                if (typeof window.__renderTopicPage === "function") {
+                    try { window.__renderTopicPage(newDiv); }
+                    catch (e) { newDiv.innerHTML = "<div class='empty-detail'>题材模块出错：" + e.message + "</div>"; }
+                } else {
+                    newDiv.innerHTML = "<div class='empty-detail'>题材模块未加载</div>";
+                }
                 appReady = true;
             }
             var input = document.getElementById("PriceDate");
@@ -3794,6 +3809,7 @@ var YYZ_TAG_LIST = [
             });
         }
     </script>
+    <script src="topic.js"></script>
     <script src="mobile.js"></script>
 </body>
 </html>

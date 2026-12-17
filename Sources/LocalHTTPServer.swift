@@ -39,41 +39,47 @@ final class LocalHTTPServer {
 
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        if item.loopbackOnly {
-            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"),
-                                                               port: nwPort)
-        }
 
+        // NWListener(using:on:) 的 on: 参数不接受可选值：
+        // 只绑回环时端口写在 requiredLocalEndpoint 里、用单参初始化；绑全部网卡时才用 on:。
+        let l: NWListener
         do {
-            let bindPort: NWEndpoint.Port? = item.loopbackOnly ? nil : nwPort
-            let l = try NWListener(using: params, on: bindPort)
-            var settled = false
-            l.stateUpdateHandler = { [weak self] state in
-                guard let self = self, !settled else { return }
-                switch state {
-                case .ready:
-                    settled = true
-                    self.listener = l
-                    self.reported = true
-                    self.onReady?(item.port)
-                case .failed, .cancelled, .waiting:
-                    // 端口被占用时系统可能给 .waiting 而不是 .failed，一并换下一个端口
-                    settled = true
-                    l.stateUpdateHandler = nil
-                    l.newConnectionHandler = nil
-                    l.cancel()
-                    self.tryNext()
-                default:
-                    break
-                }
+            if item.loopbackOnly {
+                params.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"),
+                                                                   port: nwPort)
+                l = try NWListener(using: params)
+            } else {
+                l = try NWListener(using: params, on: nwPort)
             }
-            l.newConnectionHandler = { [weak self] conn in
-                self?.handle(conn)
-            }
-            l.start(queue: queue)
         } catch {
             tryNext()
+            return
         }
+
+        var settled = false
+        l.stateUpdateHandler = { [weak self] (state: NWListener.State) in
+            guard let self = self, !settled else { return }
+            switch state {
+            case .ready:
+                settled = true
+                self.listener = l
+                self.reported = true
+                self.onReady?(item.port)
+            case .failed, .cancelled, .waiting:
+                // 端口被占用时系统可能给 .waiting 而不是 .failed，一并换下一个端口
+                settled = true
+                l.stateUpdateHandler = nil
+                l.newConnectionHandler = nil
+                l.cancel()
+                self.tryNext()
+            default:
+                break
+            }
+        }
+        l.newConnectionHandler = { [weak self] (conn: NWConnection) in
+            self?.handle(conn)
+        }
+        l.start(queue: queue)
     }
 
     private func reportFailure() {

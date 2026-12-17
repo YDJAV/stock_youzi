@@ -45,18 +45,35 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         if startingServer { return }
         startingServer = true
 
-        let root = Bundle.main.bundleURL.appendingPathComponent("web")
+        /* 优先用沙盒里的网页资源，支持热更新；首次启动从包内复制一份过去 */
+        WebUpdater.shared.prepareSync()
+        let root = WebUpdater.shared.root
         let srv = LocalHTTPServer(root: root)
         server = srv
 
         srv.start(ports: [8724, 8725, 8726, 8727, 8730, 8731]) { [weak self] port in
             guard let self = self else { return }
             self.serverPort = port
-            DispatchQueue.main.async { self.loadPage() }
+            DispatchQueue.main.async {
+                self.loadPage()
+                self.checkWebUpdate()
+            }
             } onFailure: { [weak self] in
                 guard let self = self else { return }
                 self.serverPort = nil
                 DispatchQueue.main.async { self.loadBundledFile() }
+        }
+    }
+
+    /// 后台检查网页资源更新，有新版就重新加载一次
+    private func checkWebUpdate() {
+        DispatchQueue.global(qos: .utility).async {
+            WebUpdater.shared.checkForUpdate { updated in
+                guard updated else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.loadPage()
+                }
+            }
         }
     }
 
@@ -67,7 +84,7 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     private func loadBundledFile() {
-        let root = Bundle.main.bundleURL.appendingPathComponent("web")
+        let root = WebUpdater.shared.root
         let file = root.appendingPathComponent("index.html")
         webView.loadFileURL(file, allowingReadAccessTo: root)
     }

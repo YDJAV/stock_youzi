@@ -31,6 +31,7 @@ xcrun --sdk iphoneos swiftc \
   Sources/AppDelegate.swift \
   Sources/RootViewController.swift \
   Sources/LocalHTTPServer.swift \
+  Sources/WebUpdater.swift \
   -o "$APP/$EXEC_NAME" \
   -framework UIKit \
   -framework WebKit \
@@ -38,7 +39,10 @@ xcrun --sdk iphoneos swiftc \
 
 echo "==> 组装 .app"
 cp Resources/Info.plist "$APP/Info.plist"
-cp web/index.html web/mobile.css web/mobile.js web/jquery.min.js "$APP/web/"
+cp web/index.html web/mobile.css web/mobile.js web/topic.js web/jquery.min.js "$APP/web/"
+if [ -f web-version.json ]; then
+  cp web-version.json "$APP/web-version.json"
+fi
 if ls Resources/icons/*.png >/dev/null 2>&1; then
   cp Resources/icons/*.png "$APP/"
 fi
