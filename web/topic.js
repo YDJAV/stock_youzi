@@ -45,7 +45,12 @@
         '每股', '净资产', '毛利率', '现金流', '市盈率', '市净率', '市销率',
         '预收', '补贴', '税收', '汇兑', '政府补助', '出口退税',
         '东方财富', '热股', '人气', '龙虎', '增发', '破发',
-        '成交', '换手', '振幅', '量比', '资金流', '主力'];
+        '成交', '换手', '振幅', '量比', '资金流', '主力',
+        /* 统计/风格类板块（股东户数增加、题材股、连板梯队等），非可交易题材 */
+        '股东', '户数', '家数', '题材股', '概念股', '连板', '断板', '炸板',
+        '首板', '二板', '三板', '高标', '中军', '龙头股', '活跃股', '权重股',
+        '成分股', '成份股', '涨停', '跌停', '昨日涨停', '近期新高', '机构', '游资',
+        '散户', '主力动向', '资金', '北向资金', '融资', '融券'];
 
     function isNoise(name) {
         if (/板块$/.test(name)) return true;   // 地域板块（广东板块、四川板块…）
@@ -556,7 +561,7 @@
                 try { localStorage.removeItem(LS_MAP); localStorage.removeItem(LS_META); } catch (e) {}
                 stockMap = {};
                 metaCache = null;
-                alert('已清空，下次加载会重新拉取');
+                toast('已清空，下次加载会重新拉取');
             };
             tools.appendChild(ex);
             tools.appendChild(im);
@@ -775,7 +780,7 @@
                 document.body.removeChild(a);
                 URL.revokeObjectURL(url);
             }, 1500);
-        } catch (e) { alert('导出失败：' + e.message); }
+        } catch (e) { toast('导出失败：' + e.message, 'err'); }
     }
 
     function importData() {
@@ -789,17 +794,17 @@
             fr.onload = function () {
                 try {
                     var obj = JSON.parse(fr.result);
-                    if (!obj || obj.app !== 'youzi-ios') { alert('不是本应用导出的数据文件'); return; }
+                    if (!obj || obj.app !== 'youzi-ios') { toast('不是本应用导出的数据文件', 'err'); return; }
                     if (obj.stockMap) { stockMap = obj.stockMap; writeJSON(LS_MAP, stockMap); }
                     if (obj.snaps) {
                         Object.keys(obj.snaps).forEach(function (k) {
                             if (obj.snaps[k]) writeJSON(k, obj.snaps[k]);
                         });
                     }
-                    alert('导入完成，重新加载中…');
+                    toast('导入完成，重新加载中…');
                     var panel = document.getElementById('题材');
                     if (panel) window.__renderTopicPage(panel);
-                } catch (e) { alert('导入失败：' + e.message); }
+                } catch (e) { toast('导入失败：' + e.message, 'err'); }
             };
             fr.readAsText(f);
         };
@@ -813,8 +818,41 @@
         load(container, false);
     };
 
+    /* ---------- 页内提示 / 确认（WKWebView 不弹原生 alert/confirm，必须自绘） ---------- */
+    var toastTimer = null;
+    function toast(msg, type) {
+        var t = document.getElementById('yzToast');
+        if (!t) { t = document.createElement('div'); t.id = 'yzToast'; t.className = 'yz-toast'; document.body.appendChild(t); }
+        t.textContent = msg;
+        t.className = 'yz-toast show' + (type ? ' ' + type : '');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { t.className = 'yz-toast'; }, 2400);
+    }
+    function confirmBox(msg, okText, cancelText) {
+        return new Promise(function (resolve) {
+            var mask = document.createElement('div');
+            mask.className = 'yz-mask';
+            var box = document.createElement('div');
+            box.className = 'yz-modal';
+            var m = document.createElement('div'); m.className = 'yz-modal-msg'; m.textContent = msg;
+            var btns = document.createElement('div'); btns.className = 'yz-modal-btns';
+            var no = document.createElement('div'); no.className = 'yz-modal-btn'; no.textContent = cancelText || '取消';
+            var ok = document.createElement('div'); ok.className = 'yz-modal-btn ok'; ok.textContent = okText || '确定';
+            function close(v) { if (mask.parentNode) mask.parentNode.removeChild(mask); resolve(v); }
+            no.onclick = function () { close(false); };
+            ok.onclick = function () { close(true); };
+            mask.onclick = function (e) { if (e.target === mask) close(false); };
+            btns.appendChild(no); btns.appendChild(ok);
+            box.appendChild(m); box.appendChild(btns);
+            mask.appendChild(box);
+            document.body.appendChild(mask);
+        });
+    }
+
     /* 供其他模块复用 */
     window.__YZ_TOPIC__ = {
+        toast: toast,
+        confirm: confirmBox,
         strengthScore: strengthScore,
         strengthTag: strengthTag,
         strengthClass: strengthClass,

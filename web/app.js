@@ -144,14 +144,16 @@
         sec2.appendChild(tools);
         var cl = el('div', 'mine-btn warn', '清空行情缓存（保留股票池与快照）');
         cl.onclick = function () {
-            if (!confirm('清空概念/人气/轮动/交易日历缓存？股票池与每日快照会保留。')) return;
-            var rm = [];
-            for (var i = 0; i < localStorage.length; i++) {
-                var k = localStorage.key(i);
-                if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
-            }
-            rm.forEach(function (k) { localStorage.removeItem(k); });
-            alert('已清空 ' + rm.length + ' 项缓存');
+            T.confirm('清空概念/人气/轮动/交易日历缓存？股票池与每日快照会保留。', '清空', '取消').then(function (ok) {
+                if (!ok) return;
+                var rm = [];
+                for (var i = 0; i < localStorage.length; i++) {
+                    var k = localStorage.key(i);
+                    if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || /^yz_rot_rank_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
+                }
+                rm.forEach(function (k) { localStorage.removeItem(k); });
+                T.toast('已清空 ' + rm.length + ' 项缓存');
+            });
         };
         sec2.appendChild(cl);
         scroll.appendChild(sec2);
@@ -161,7 +163,7 @@
         sec3.appendChild(el('div', 'mine-sec-t', '关于'));
         var poolN = window.__YZ_POOL__ ? Object.keys(window.__YZ_POOL__.data().stocks).length : 0;
         sec3.appendChild(el('div', 'mine-about',
-            '游资动向 iOS · 网页资源 1.5.0<br>' +
+            '游资动向 iOS · 网页资源 1.5.1<br>' +
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
@@ -204,7 +206,7 @@
             a.href = url; a.download = fname; a.style.display = 'none';
             document.body.appendChild(a); a.click();
             setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
-        } catch (e) { alert('导出失败：' + e.message); }
+        } catch (e) { T.toast('导出失败：' + e.message, 'err'); }
     }
 
     function importAll() {
@@ -217,7 +219,7 @@
             fr.onload = function () {
                 try {
                     var obj = JSON.parse(fr.result);
-                    if (!obj || obj.app !== 'youzi-ios') { alert('不是本应用导出的数据文件'); return; }
+                    if (!obj || obj.app !== 'youzi-ios') { T.toast('不是本应用导出的数据文件', 'err'); return; }
                     var data = obj.data || {};
                     /* 兼容旧版（version 1：stockMap + snaps） */
                     if (obj.version === 1) {
@@ -228,9 +230,9 @@
                     Object.keys(data).forEach(function (k) {
                         if (k.indexOf('yz_') === 0) { localStorage.setItem(k, JSON.stringify(data[k])); n++; }
                     });
-                    alert('导入完成（' + n + ' 项），即将重载页面…');
-                    location.reload();
-                } catch (e) { alert('导入失败：' + e.message); }
+                    T.toast('导入完成（' + n + ' 项），即将重载页面…');
+                    setTimeout(function () { location.reload(); }, 800);
+                } catch (e) { T.toast('导入失败：' + e.message, 'err'); }
             };
             fr.readAsText(f);
         };

@@ -745,3 +745,37 @@ th { font-size: 12.5px !important; }
 .mine-btn:active { background: #161616; }
 .mine-btn.warn { color: #ffb74d; border-color: #4a3a12; flex: 1 1 100%; }
 .mine-about { font-size: 12px; color: #9e9e9e; line-height: 2; }
+
+/* ---------- 页内 toast / 确认框（替代 WKWebView 不生效的原生 alert/confirm） ---------- */
+.yz-toast {
+    position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%) translateY(8px);
+    max-width: 82%; padding: 10px 16px; border-radius: 8px; z-index: 9999;
+    background: rgba(20,20,20,0.96); border: 1px solid #333; color: #eee;
+    font-size: 13px; line-height: 1.5; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+}
+.yz-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.yz-toast.err { border-color: #7a2a26; color: #ff8a80; }
+.yz-toast.ok { border-color: #2a5a3a; color: #a5d6a7; }
+.yz-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.62); z-index: 9998;
+    display: flex; align-items: center; justify-content: center;
+}
+.yz-modal {
+    width: 78%; max-width: 320px; background: #141414; border: 1px solid #2e2e2e;
+    border-radius: 12px; overflow: hidden;
+}
+.yz-modal-msg { padding: 20px 18px; color: #eee; font-size: 14px; line-height: 1.6; text-align: center; }
+.yz-modal-btns { display: flex; border-top: 1px solid #242424; }
+.yz-modal-btn { flex: 1; text-align: center; padding: 13px 0; color: #9e9e9e; font-size: 14px; }
+.yz-modal-btn + .yz-modal-btn { border-left: 1px solid #242424; }
+.yz-modal-btn.ok { color: #ffd54f; font-weight: bold; }
+.yz-modal-btn:active { background: #1d1d1d; }
+
+/* ---------- 轮动来源切换 ---------- */
+.rot-src { display: flex; gap: 6px; margin: 0 0 8px; }
+.rot-src-btn {
+    padding: 5px 12px; border: 1px solid #2a2a2a; border-radius: 6px;
+    background: #0c0c0c; color: #9e9e9e; font-size: 12px;
+}
+.rot-src-btn.on { background: #241c07; border-color: #6b5416; color: #ffd54f; }

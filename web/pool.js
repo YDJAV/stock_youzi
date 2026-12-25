@@ -369,7 +369,7 @@
             var saveBtn = el('div', 'pool-hold-save', '存档理由');
             saveBtn.onclick = function () {
                 var txt = ta.value.trim();
-                if (txt.length < 2) { alert('请填写理由'); return; }
+                if (txt.length < 2) { T.toast('请填写理由', 'err'); return; }
                 s.holdReasons = s.holdReasons || [];
                 s.holdReasons.push({ text: txt, at: T.todayKey(), price: s.price });
                 save(); ta.value = ''; renderHoldReasons();
@@ -395,7 +395,7 @@
                 var ready = el('div', 'pool-act primary' + (canReady(s) ? '' : ' disabled'), '进入备战池');
                 ready.onclick = function () {
                     if (!canReady(s)) {
-                        alert('需满足：六项全部确认 + 无否决 + 买点/止损/目标三价齐全');
+                        T.toast('需满足：六项全部确认 + 无否决 + 买点/止损/目标三价齐全', 'err');
                         return;
                     }
                     s.tier = 'ready'; s.checkDate = T.todayKey(); save(); ui.tier = 'ready'; ui.view = 'list'; render(scroll.parentNode);
@@ -422,7 +422,11 @@
             }
             var del = el('div', 'pool-act danger', '删除');
             del.onclick = function () {
-                if (confirm('删除 ' + s.name + ' 及其检查记录？')) { delete db.stocks[s.code]; save(); ui.view = 'list'; render(scroll.parentNode); }
+                T.confirm('删除 ' + s.name + ' 及其检查记录？', '删除', '取消').then(function (ok) {
+                    if (!ok) return;
+                    delete db.stocks[s.code]; save(); ui.view = 'list'; render(scroll.parentNode);
+                    T.toast('已删除 ' + s.name);
+                });
             };
             actions.appendChild(del);
         }
@@ -475,7 +479,7 @@
             btn.onclick = function () {
                 s.checks = s.checks || {};
                 s.checks[key] = s.checks[key] || {};
-                if (!s.checks[key].auto) { alert('请先刷新自动数据'); return; }
+                if (!s.checks[key].auto) { T.toast('请先刷新自动数据', 'err'); return; }
                 s.checks[key].confirmed = !s.checks[key].confirmed;
                 s.checks[key].at = T.todayKey();
                 save(); paint();
@@ -517,7 +521,7 @@
             ui.loading = false; render(root);
         }).catch(function (e) {
             ui.loading = false;
-            alert('刷新失败：' + (e && e.message ? e.message : '网络异常'));
+            T.toast('刷新失败：' + (e && e.message ? e.message : '网络异常'), 'err');
             render(root);
         });
     }

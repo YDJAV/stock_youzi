@@ -12,11 +12,14 @@
     if (!T) return;
 
     var API_KLINE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get';
+    var API_CONCEPT = 'https://push2.eastmoney.com/api/qt/clist/get';
     var LS_ROTK = 'yz_rotk_';
     var LS_PIN = 'yz_rot_pin';
+    var LS_RANK = 'yz_rot_rank_';
+    var LS_MODE = 'yz_rot_mode';
     var DISPLAY_DAYS = 12;
 
-    var state = { themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '' };
+    var state = { themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '', mode: T.readJSON(LS_MODE, 'concept') || 'concept' };
 
     function el(tag, cls, html) { var d = document.createElement(tag); if (cls) d.className = cls; if (html != null) d.innerHTML = html; return d; }
 
@@ -69,30 +72,74 @@
         return best ? best.name : '';
     }
 
-    /* ---------- 候选题材 ---------- */
-    function pickThemes(meta, snaps, stockMap) {
+    /* ---------- 东财板块排行（热门概念 / 行业，涨幅榜 + 主力净额榜） ---------- */
+    function fetchRank(fs, fid, pz) {
+        var url = API_CONCEPT + '?pn=1&pz=' + pz + '&po=1&np=1&fltt=2&invt=2&fid=' + fid + '&fs=' + fs + '&fields=f12,f14,f3,f62&_=' + Date.now();
+        return T.fetchJSON(url, 9000, 2).then(function (j) {
+            var d = j && j.data && j.data.diff;
+            var arr = d ? (Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; })) : [];
+            return arr.filter(function (x) { return x && x.f12; }).map(function (x) {
+                return { bk: x.f12, name: x.f14, pct: +x.f3 || 0, net: +x.f62 || 0 };
+            });
+        }).catch(function () { return []; });
+    }
+    function loadBoardRank(force) {
+        var key = LS_RANK + T.todayKey();
+        if (!force) { var c = T.readJSON(key, null); if (c && c.cc) return Promise.resolve(c); }
+        return Promise.all([
+            fetchRank('m:90+t:3', 'f3', 40),   // 概念涨幅榜
+            fetchRank('m:90+t:3', 'f62', 40),  // 概念主力净额榜
+            fetchRank('m:90+t:2', 'f3', 30),   // 行业涨幅榜
+            fetchRank('m:90+t:2', 'f62', 30)   // 行业主力净额榜
+        ]).then(function (r) {
+            var rank = { cc: r[0], cn: r[1], ic: r[2], inn: r[3] };
+            T.writeJSON(key, rank);
+            return rank;
+        });
+    }
+
+    /* ---------- 候选题材：以东财排行 gated，剔除统计/风格板块 ---------- */
+    function pickThemes(meta, snaps, stockMap, rank, mode) {
         var pin = T.readJSON(LS_PIN, []) || [];
         var latest = latestSnap(snaps);
-        var score = {};
-        function bump(name, v) { if (!name || T.isNoise(name)) return; score[name] = (score[name] || 0) + v; }
-        /* 今日涨幅绝对值 */
-        Object.keys(meta.map || {}).forEach(function (bk) {
-            bump(meta.map[bk], Math.abs(Number(meta.chg[bk]) || 0));
+        var lists = (mode === 'industry') ? [rank.ic, rank.inn] : [rank.cc, rank.cn];
+        var cand = {}, score = {};
+        lists.forEach(function (list) {
+            (list || []).forEach(function (x, idx) {
+                if (!x || !x.name || T.isNoise(x.name)) return;
+                if (!cand[x.name]) cand[x.name] = { bk: x.bk };
+                score[x.name] = (score[x.name] || 0) + (list.length - idx);  // 排名越前权重越高
+            });
         });
-        /* 最近快照涨停家数（权重更高，捕捉近期主流题材） */
-        if (latest) {
+        /* 涨停快照加权（概念模式）：捕捉前期活跃、当前正在调整的题材 */
+        if (latest && mode !== 'industry') {
             var cnt = {};
             (latest.data.zt || []).forEach(function (s) {
                 (stockMap[String(s.code)] || []).forEach(function (n) { cnt[n] = (cnt[n] || 0) + 1; });
             });
-            Object.keys(cnt).forEach(function (n) { bump(n, cnt[n] * 3); });
+            Object.keys(cnt).forEach(function (n) {
+                if (T.isNoise(n)) return;
+                if (!cand[n]) {
+                    var bk = meta.rev && meta.rev[n];
+                    if (!bk) return;
+                    cand[n] = { bk: bk };
+                }
+                score[n] = (score[n] || 0) + cnt[n] * 3;
+            });
         }
-        var names = Object.keys(score).filter(function (n) { return meta.rev && meta.rev[n]; });
-        names.sort(function (a, b) { return score[b] - score[a]; });
-        var picked = [];
-        pin.forEach(function (n) { if (meta.rev && meta.rev[n] && picked.indexOf(n) < 0) picked.push(n); });
-        names.forEach(function (n) { if (picked.length < 14 && picked.indexOf(n) < 0) picked.push(n); });
-        return picked.map(function (n) { return { name: n, bk: meta.rev[n], pinned: pin.indexOf(n) >= 0 }; });
+        var names = Object.keys(cand);
+        names.sort(function (a, b) { return (score[b] || 0) - (score[a] || 0); });
+        var cap = (mode === 'industry') ? 12 : 16;
+        var picked = [], pickedNames = [];
+        pin.forEach(function (n) {
+            if (pickedNames.indexOf(n) >= 0) return;
+            var bk = (cand[n] && cand[n].bk) || (meta.rev && meta.rev[n]);
+            if (bk) { picked.push({ name: n, bk: bk, pinned: true }); pickedNames.push(n); }
+        });
+        names.forEach(function (n) {
+            if (picked.length < cap && pickedNames.indexOf(n) < 0) { picked.push({ name: n, bk: cand[n].bk, pinned: false }); pickedNames.push(n); }
+        });
+        return picked;
     }
 
     /* ---------- 板块K线 ---------- */
@@ -152,9 +199,10 @@
         for (var i = snapDates.length - 1; i >= 0; i--) { if (snapDates[i] < today) { yestDate = snapDates[i]; break; } }
         var snapYest = yestDate ? snaps[yestDate] : null;
 
-        return T.loadConceptMeta().then(function (meta) {
-            var themes = pickThemes(meta, snaps, stockMap);
-            if (!themes.length) throw new Error('暂无可分析的题材（概念板块接口为空）');
+        return Promise.all([T.loadConceptMeta(), loadBoardRank(force)]).then(function (res) {
+            var meta = res[0], rank = res[1];
+            var themes = pickThemes(meta, snaps, stockMap, rank, state.mode);
+            if (!themes.length) throw new Error('暂无可分析的题材（板块排行接口为空）');
             var cacheKey = LS_ROTK + today;
             var cache = force ? null : T.readJSON(cacheKey, null);
             var kmap = (cache && cache.kmap) || {};
@@ -206,8 +254,22 @@
         root.innerHTML = '';
         var head = el('div', 'rot-head');
         head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + state.themes.length + ' 题材</span></div>' +
-            '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') + '红涨绿跌 · 点题材看节奏与复盘 · ★关注置顶</div>';
+            '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') +
+            '来源：东财' + (state.mode === 'industry' ? '行业' : '概念') + '排行(涨幅+主力净额) · 红涨绿跌 · 点题材看节奏</div>';
         root.appendChild(head);
+
+        var src = el('div', 'rot-src');
+        [['concept', '概念排行'], ['industry', '行业排行']].forEach(function (m) {
+            var b = el('div', 'rot-src-btn' + (state.mode === m[0] ? ' on' : ''), m[1]);
+            b.onclick = function () {
+                if (state.mode === m[0] || state.loading) return;
+                state.mode = m[0]; T.writeJSON(LS_MODE, m[0]);
+                state.themes = []; state.expanded = {};
+                window.__renderRotation(root, true);
+            };
+            src.appendChild(b);
+        });
+        root.appendChild(src);
 
         var msg = el('div', 'rot-msg');
         root.appendChild(msg);
