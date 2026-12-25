@@ -9,6 +9,8 @@
     'use strict';
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
+    /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
+    var WEB_VERSION = '1.6.1';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -158,29 +160,24 @@
         sec2.appendChild(cl);
         scroll.appendChild(sec2);
 
-        /* 版本与更新（手动） */
+        /* 版本信息（仅显示，更新仍为启动自动） */
         var secV = el('div', 'mine-sec');
-        secV.appendChild(el('div', 'mine-sec-t', '版本与更新'));
-        var native = window.__YZ_NATIVE__ || null;
-        var curV = native ? native.local : '（浏览器预览）';
+        secV.appendChild(el('div', 'mine-sec-t', '版本信息'));
         var vrow = el('div', 'mine-ver');
-        vrow.innerHTML = '<span>当前版本</span><b id="yzCurVer">' + curV + '</b>';
+        vrow.innerHTML = '<span>当前版本</span><b>' + WEB_VERSION + '</b>';
         var lrow = el('div', 'mine-ver');
         lrow.innerHTML = '<span>最新版本</span><b id="yzLatestVer">获取中…</b>';
         secV.appendChild(vrow); secV.appendChild(lrow);
-        var upBtn = el('div', 'mine-btn primary', '检查并更新');
-        upBtn.onclick = function () { doUpdate(upBtn); };
-        secV.appendChild(upBtn);
-        secV.appendChild(el('div', 'mine-ver-note', '已关闭启动自动更新：点「检查并更新」才会下载新版网页资源，完成后自动重载。'));
+        secV.appendChild(el('div', 'mine-ver-note', '启动时自动检查并更新到最新版，此处仅供核对。'));
         scroll.appendChild(secV);
-        fetchLatestVer(upBtn);
+        fetchLatestVer();
 
         /* 关于 */
         var sec3 = el('div', 'mine-sec');
         sec3.appendChild(el('div', 'mine-sec-t', '关于'));
         var poolN = window.__YZ_POOL__ ? Object.keys(window.__YZ_POOL__.data().stocks).length : 0;
         sec3.appendChild(el('div', 'mine-about',
-            '游资动向 iOS · 网页资源 1.6.0<br>' +
+            '游资动向 iOS · 网页资源 ' + WEB_VERSION + '<br>' +
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
@@ -263,24 +260,14 @@
         for (var i = 0; i < Math.max(x.length, y.length); i++) { var l = x[i] || 0, r = y[i] || 0; if (l !== r) return l > r ? 1 : -1; }
         return 0;
     }
-    function fetchLatestVer(btn) {
+    function fetchLatestVer() {
         fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
             var v = j && j.version;
             var lx = document.getElementById('yzLatestVer');
-            if (lx) lx.textContent = v || '未知';
-            var cur = (window.__YZ_NATIVE__ || {}).local || '';
-            if (btn && v && cur && cmpVer(v, cur) > 0) { btn.textContent = '发现新版 ' + v + ' · 点击更新'; btn.classList.add('hasnew'); }
+            if (!lx) return;
+            if (!v) { lx.textContent = '未知'; return; }
+            lx.textContent = v + (cmpVer(v, WEB_VERSION) > 0 ? '（重启后自动更新）' : '');
         }).catch(function () { var e = document.getElementById('yzLatestVer'); if (e) e.textContent = '获取失败'; });
-    }
-    function doUpdate(btn) {
-        var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.yzBridge;
-        if (!mh) { T.toast('当前环境无原生桥：请安装新版 ipa 壳后使用手动更新', 'err'); return; }
-        btn.textContent = '更新中…'; btn.classList.add('disabled');
-        window.__yzNativeUpdateResult = function (res) {
-            if (res && res.updated) { T.toast('已更新到 ' + res.local + '，重载中…', 'ok'); /* 原生随后自动重载 */ }
-            else { T.toast('已是最新 ' + ((res && res.local) || '')); btn.textContent = '检查并更新'; btn.classList.remove('disabled'); fetchLatestVer(btn); }
-        };
-        mh.postMessage({ action: 'checkUpdate' });
     }
 
     /* ---------- 启动 ---------- */
