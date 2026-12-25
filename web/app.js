@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.7.0';
+    var WEB_VERSION = '1.7.1';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -388,6 +388,13 @@
         var def = settings().defaultModule || 'lhb';
         if (['lhb', 'topic', 'pool'].indexOf(def) < 0) def = 'lhb';
         setModule(def);
+        /* 资源自检：热更新若只写入一部分，这里能立刻看出来而不是静默空白 */
+        setTimeout(function () {
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderRotation': '轮动', '__renderHot': '人气', '__renderLhbPro': '龙虎榜', '__renderPool': '股票池', '__showKline': 'K线' };
+            var miss = [];
+            Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
+            if (miss.length && T && T.toast) T.toast('资源不完整（' + miss.join('/') + '），请完全退出App再打开以补全更新', 'err');
+        }, 1200);
     }
 
     window.__YZ_APP__ = {

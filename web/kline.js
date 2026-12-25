@@ -69,7 +69,7 @@
             '.kl-chart canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;}' +
             '.kl-info{position:absolute;left:6px;top:6px;z-index:2;background:rgba(14,14,14,.95);border:1px solid #3a3a3a;border-radius:8px;padding:7px 10px;font-size:11.5px;line-height:1.75;display:none;pointer-events:none;max-width:75%;}' +
             '.kl-foot{padding:5px 12px calc(8px + env(safe-area-inset-bottom));font-size:10.5px;color:#6a6a6a;display:flex;justify-content:space-between;}' +
-            '.kl-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#9e9e9e;font-size:13px;z-index:3;}' +
+            '.kl-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#9e9e9e;font-size:13px;z-index:3;padding:0 22px;text-align:center;line-height:1.7;background:rgba(10,10,10,.82);}' +
             '.kl-retry{padding:8px 22px;border-radius:16px;background:#241a06;border:1px solid #6b5220;color:#ffb74d;}';
         document.head.appendChild(st);
     }
@@ -97,62 +97,147 @@
     }
 
     /* ---------- 数据 ---------- */
+    /* 日/周/月/年K 主源＝同花顺官方日线（周/月/年由日线本地聚合）；分钟级与兜底＝东财 */
+    var thsDaily = {};   /* code -> 日线 bars（本次运行内缓存） */
+
+    function thsFetchDaily(code) {
+        if (thsDaily[code] && thsDaily[code].length) return Promise.resolve(thsDaily[code]);
+        var THS = window.__YZ_THS__;
+        var end = Date.now(), start = end - 3650 * 86400000;   /* 接口上限 10 年 */
+        return THS.get('/api/a-share/prices/historical?thscode=' + THS.toThs(code) +
+            '&interval=1d&adjust=forward&start=' + start + '&end=' + end, 20000).then(function (d) {
+            var bars = [], prev = null;
+            (d.item || []).forEach(function (x) {
+                var c = Number(x.close_price);
+                bars.push({
+                    date: THS.msToDate(x.date_ms), o: Number(x.open_price), c: c,
+                    h: Number(x.high_price), l: Number(x.low_price),
+                    v: Number(x.volume), amt: Number(x.turnover),
+                    pct: prev ? (c / prev - 1) * 100 : 0, turn: 0
+                });
+                prev = c;
+            });
+            if (!bars.length) throw new Error('官方K线为空');
+            thsDaily[code] = bars;
+            return bars;
+        });
+    }
+
+    function groupKey(date, klt) {
+        if (klt === 103) return date.slice(0, 7);          // 月 YYYY-MM
+        if (klt === 106) return date.slice(0, 4);          // 年 YYYY
+        /* 周：按 ISO 周（周一为界） */
+        var t = new Date(date + 'T00:00:00+08:00');
+        var day = (t.getUTCDay() + 6) % 7;
+        var mon = new Date(t.getTime() - day * 86400000);
+        return mon.toISOString().slice(0, 10);
+    }
+    function aggregate(daily, klt) {
+        if (klt === 101) return daily;
+        var out = [], cur = null, curKey = '', prevClose = null;
+        daily.forEach(function (b) {
+            var k = groupKey(b.date, klt);
+            if (k !== curKey) {
+                if (cur) { out.push(cur); prevClose = cur.c; }
+                curKey = k;
+                cur = { date: b.date, o: b.o, c: b.c, h: b.h, l: b.l, v: b.v, amt: b.amt, pct: 0, turn: 0, _pc: prevClose };
+            } else {
+                cur.c = b.c; cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l);
+                cur.v += b.v; cur.amt += b.amt; cur.date = b.date;
+            }
+        });
+        if (cur) out.push(cur);
+        out.forEach(function (b) { b.pct = b._pc ? (b.c / b._pc - 1) * 100 : (b.o ? (b.c / b.o - 1) * 100 : 0); delete b._pc; });
+        return out;
+    }
+
+    function applyBars(bars, p) {
+        S.bars = bars;
+        MA_DEFS.forEach(function (m) {
+            var arr = new Array(S.bars.length), sum = 0;
+            for (var i = 0; i < S.bars.length; i++) {
+                sum += S.bars[i].c;
+                if (i >= m.n) sum -= S.bars[i - m.n].c;
+                arr[i] = i >= m.n - 1 ? sum / m.n : null;
+            }
+            S.mas[m.n] = arr;
+        });
+        S.count = Math.min(p.count, S.bars.length);
+        S.end = S.bars.length;
+        S.cross = -1;
+        updateHead();
+        renderMsg();
+        draw();
+    }
+
     function fetchKline(cb, attempt) {
         attempt = attempt || 0;
+        var p = S.period;
+        var seq = ++fetchSeq;
+        S.loading = true; S.err = '';
+        renderMsg();
+        var THS = window.__YZ_THS__;
+        if (THS && THS.has() && p.klt >= 101) {
+            thsFetchDaily(S.code).then(function (daily) {
+                if (seq !== fetchSeq) return;
+                S.loading = false; S.src = '同花顺';
+                applyBars(aggregate(daily, p.klt), p);
+                if (cb) cb(true);
+            }).catch(function () {
+                if (seq !== fetchSeq) return;
+                fetchEm(cb, attempt, seq);      /* 官方失败 → 东财兜底 */
+            });
+            return;
+        }
+        fetchEm(cb, attempt, seq);
+    }
+
+    function fetchEm(cb, attempt, seq) {
         var p = S.period;
         var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get' +
             '?secid=' + secid(S.code) + '&klt=' + p.klt + '&fqt=1&lmt=' + p.lmt +
             '&end=20500101&fields1=f1,f2,f3,f4,f5,f6' +
             '&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&_=' + Date.now();
-        /* 中止上一次未完成的请求，避免挂起请求卡死界面 */
         if (fetchCtl) { try { fetchCtl.abort(); } catch (e) {} }
         var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
         fetchCtl = ctl;
-        var seq = ++fetchSeq;
         var to = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, 8000);
-        S.loading = true; S.err = '';
-        renderMsg();
+        S.loading = true; renderMsg();
         fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (j) {
             clearTimeout(to);
-            if (seq !== fetchSeq) return;   // 已有更新的请求，丢弃旧结果
+            if (seq !== fetchSeq) return;
             S.loading = false;
             var d = j && j.data;
             if (!d || !d.klines || !d.klines.length) {
                 S.err = '该标的暂无 ' + p.label + ' 数据';
+                S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart();
                 renderMsg(); if (cb) cb(false); return;
             }
             S.name = d.name || S.name || S.code;
-            S.bars = d.klines.map(function (line) {
+            S.src = '东财';
+            applyBars(d.klines.map(function (line) {
                 var a = line.split(',');
                 return {
                     date: a[0], o: +a[1], c: +a[2], h: +a[3], l: +a[4],
                     v: +a[5], amt: +a[6], pct: +a[8], turn: +a[10]
                 };
-            });
-            MA_DEFS.forEach(function (m) {
-                var arr = new Array(S.bars.length), sum = 0;
-                for (var i = 0; i < S.bars.length; i++) {
-                    sum += S.bars[i].c;
-                    if (i >= m.n) sum -= S.bars[i - m.n].c;
-                    arr[i] = i >= m.n - 1 ? sum / m.n : null;
-                }
-                S.mas[m.n] = arr;
-            });
-            S.count = Math.min(p.count, S.bars.length);
-            S.end = S.bars.length;
-            S.cross = -1;
-            updateHead();
-            renderMsg();
-            draw();
+            }), p);
             if (cb) cb(true);
         }).catch(function (e) {
             clearTimeout(to);
             if (seq !== fetchSeq) return;
-            /* 复用连接偶发挂起：自动换新请求重试一次 */
-            if (attempt < 1) { fetchKline(cb, attempt + 1); return; }
+            if (attempt < 1) { fetchEm(cb, attempt + 1, seq); return; }
             S.loading = false;
-            S.err = 'K线加载失败：' + (e && e.name === 'AbortError' ? '请求超时' : (e && e.message ? e.message : '网络错误'));
+            var THS = window.__YZ_THS__;
+            if (p.klt < 101) {
+                S.err = '分钟级数据来自东财，当前不可达（超时/限流）。日K/周K/月K/年K 走同花顺官方，可先切过去看。';
+            } else if (!THS || !THS.has()) {
+                S.err = 'K线加载失败：东财不可达。到「我的」→ 数据源填入同花顺 Key，日K及以上即可用官方数据。';
+            } else {
+                S.err = 'K线加载失败：' + (e && e.name === 'AbortError' ? '请求超时' : (e && e.message ? e.message : '网络错误'));
+            }
             renderMsg(); if (cb) cb(false);
+            S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart();   /* 失败时不留上一周期的图，避免误读 */
         });
     }
 
@@ -223,7 +308,7 @@
 
         var foot = document.createElement('div');
         foot.className = 'kl-foot';
-        foot.innerHTML = '<span>拖动平移 · 长按十字线 · 双指缩放</span><span>前复权 · 东财</span>';
+        foot.innerHTML = '<span>拖动平移 · 长按十字线 · 双指缩放</span><span class="kl-src">前复权</span>';
         overlay.appendChild(foot);
 
         document.body.appendChild(overlay);
@@ -236,7 +321,9 @@
         if (!overlay) return;
         var last = S.bars[S.bars.length - 1];
         overlay.querySelector('.kl-name').textContent = S.name;
-        overlay.querySelector('.kl-code').textContent = S.code + ' · ' + S.period.label;
+        overlay.querySelector('.kl-code').textContent = S.code + ' · ' + S.period.label + (S.src ? ' · ' + S.src : '');
+        var fs = overlay.querySelector('.kl-src');
+        if (fs) fs.textContent = '前复权' + (S.src ? ' · ' + S.src : '');
         if (last) {
             var col = last.pct >= 0 ? UP : DOWN;
             var p = overlay.querySelector('.kl-p');
@@ -245,7 +332,18 @@
             var pc = overlay.querySelector('.kl-pc');
             pc.textContent = (last.pct >= 0 ? '+' : '') + last.pct.toFixed(2) + '%';
             pc.style.color = col;
+        } else {
+            overlay.querySelector('.kl-p').textContent = '—';
+            overlay.querySelector('.kl-pc').textContent = '';
+            MA_DEFS.forEach(function (m) {
+                var s = overlay.querySelector('.kl-lg[data-n="' + m.n + '"]');
+                if (s) s.textContent = 'MA' + m.n + ': —';
+            });
         }
+    }
+
+    function clearChart() {
+        if (ctx && ctx.canvas) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     }
 
     function renderMsg() {

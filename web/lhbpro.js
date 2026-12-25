@@ -113,13 +113,31 @@
 
         var msg = el('div', 'hot-msg');
         scroll.appendChild(msg);
-        if (!THS || !THS.has()) {
-            msg.innerHTML = '<span class="tp-hint err">未配置数据源Key。到「我的」→ 数据源填写后即可查看官方龙虎榜，或切回经典版。</span>';
+        function fail(text, acts) {
+            msg.innerHTML = '<span class="tp-hint err">' + text + '</span>';
+            var bar = el('div', 'rot-src');
+            bar.style.marginTop = '8px';
+            (acts || []).forEach(function (a) {
+                var b = el('div', 'rot-src-btn', a[0]);
+                b.onclick = a[1];
+                bar.appendChild(b);
+            });
+            msg.appendChild(bar);
+        }
+        var toClassic = ['切经典版', function () { if (window.__setLhbSrc) window.__setLhbSrc('classic'); }];
+        var retry = ['重试', function () { state.data = null; window.__renderLhbPro(root, true); }];
+        if (!THS) {
+            fail('网页资源不完整（缺少 ths 调用层），说明上次热更新只写入了一部分。请完全退出 App 再打开一次让它补全；仍不行可先用经典版。', [retry, toClassic]);
+            return;
+        }
+        if (!THS.has()) {
+            fail('未配置数据源 Key，官方龙虎榜无法取数。到「我的」→ 数据源粘贴 Key 后即可使用。', [
+                ['去设置Key', function () { var n = document.querySelector("#mNav .mnav-item[data-mod='mine']"); if (n) n.click(); }], toClassic]);
             return;
         }
         if (state.loading) { msg.innerHTML = '<span class="tp-hint">加载中…</span>'; return; }
-        if (state.error) { msg.innerHTML = '<span class="tp-hint err">' + state.error + '</span>'; return; }
-        if (!state.data) { msg.innerHTML = '<span class="tp-hint">暂无数据</span>'; return; }
+        if (state.error) { fail(state.error, [retry, toClassic]); return; }
+        if (!state.data) { fail('暂无数据', [retry, toClassic]); return; }
         msg.style.display = 'none';
 
         if (state.view === 'concept') renderConcepts(scroll);
