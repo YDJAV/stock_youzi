@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.6.2';
+    var WEB_VERSION = '1.7.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -49,7 +49,46 @@
             var m = el('div', 'yz-mod'); m.id = 'modMine'; m.style.display = 'none';
             document.body.appendChild(m);
         }
+        if (!document.getElementById('modLhbPro')) {
+            var l = el('div', 'yz-mod'); l.id = 'modLhbPro'; l.style.display = 'none';
+            document.body.appendChild(l);
+        }
     }
+
+    /* 龙虎榜数据源切换：官方榜 / 经典版（开盘啦） */
+    function lhbSrc() {
+        var v = T.readJSON('yz_lhb_src', '');
+        if (!v) return (window.__YZ_THS__ && window.__YZ_THS__.has()) ? 'pro' : 'classic';
+        return v;
+    }
+    function ensureLhbBar() {
+        var bar = document.getElementById('lhbSrcBar');
+        if (bar) return bar;
+        bar = el('div', 'lhb-srcbar'); bar.id = 'lhbSrcBar';
+        [['pro', '官方榜'], ['classic', '经典版']].forEach(function (s) {
+            var b = el('div', 'lhb-srcbtn', s[1]);
+            b.setAttribute('data-src', s[0]);
+            b.onclick = function () { window.__setLhbSrc(s[0]); };
+            bar.appendChild(b);
+        });
+        var head = document.getElementById('mHead');
+        var content = document.getElementById('content');
+        if (head && head.parentNode) head.parentNode.insertBefore(bar, head.nextSibling);
+        else if (content && content.parentNode) content.parentNode.insertBefore(bar, content);
+        else document.body.appendChild(bar);
+        return bar;
+    }
+    function markLhbBar() {
+        var bar = document.getElementById('lhbSrcBar');
+        if (!bar) return;
+        var cur = lhbSrc();
+        var btns = bar.querySelectorAll('.lhb-srcbtn');
+        for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-src') === cur);
+    }
+    window.__setLhbSrc = function (v) {
+        T.writeJSON('yz_lhb_src', v);
+        setModule('lhb');
+    };
 
     function markNav() {
         var items = document.querySelectorAll('#mNav .mnav-item');
@@ -77,6 +116,24 @@
         var r3 = document.querySelector('#mHead .m-r3');
         var px6 = document.getElementById('px6');
         if (px6) px6.style.display = 'none';
+
+        /* 龙虎榜：官方榜 / 经典版 */
+        var pro = document.getElementById('modLhbPro');
+        var bar = ensureLhbBar();
+        bar.style.display = (m === 'lhb') ? '' : 'none';
+        markLhbBar();
+        if (pro) pro.style.display = 'none';
+        if (m === 'lhb' && lhbSrc() === 'pro') {
+            if (title) title.style.display = '';
+            if (content) content.style.display = 'none';
+            if (pool) pool.style.display = 'none';
+            if (mine) mine.style.display = 'none';
+            if (r2) r2.style.display = 'none';
+            if (r3) r3.style.display = 'none';
+            hideFloatBtns();
+            if (pro) { pro.style.display = ''; if (window.__renderLhbPro) window.__renderLhbPro(pro, false); }
+            return;
+        }
 
         if (m === 'lhb' || m === 'topic') {
             if (title) title.style.display = '';
