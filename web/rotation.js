@@ -1,10 +1,10 @@
 /* ============================================================
    游资动向 · 题材轮动矩阵
+   我的追踪：自己指定要盯的题材（机器人概念 / 旅游及酒店 …）
    热力矩阵：行=题材，列=近12交易日（红涨绿跌）
    节奏卡：连调天数 vs 自身60日主升间隔均值 → 轮动窗口
-   状态机：主升中 / 分歧 / 调整第N天 / 轮动窗口 / 回流首日
-   复盘时间轴：逐日涨幅 + 领涨股（来自本地涨停快照）
-   数据源：板块日K（90.BKxxxx）+ 本地每日快照
+   数据源：同花顺官方金融数据API（概念/行业指数清单 + 指数日K，需本地Key）
+           未配置Key时回退东财板块接口
    ============================================================ */
 (function () {
     'use strict';
@@ -13,17 +13,115 @@
 
     var API_KLINE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get';
     var API_CONCEPT = 'https://push2.eastmoney.com/api/qt/clist/get';
+    var THS_BASE = 'https://fuyao.aicubes.cn';
     var LS_ROTK = 'yz_rotk_';
-    var LS_PIN = 'yz_rot_pin';
     var LS_RANK = 'yz_rot_rank_';
     var LS_MODE = 'yz_rot_mode';
+    var LS_TRACK = 'yz_rot_track';
+    var LS_THS_BOARDS = 'yz_ths_boards_v1';
     var DISPLAY_DAYS = 12;
 
-    var state = { themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '', mode: T.readJSON(LS_MODE, 'concept') || 'concept' };
+    /* 一次性迁移：默认进入「我的追踪」 */
+    if (!T.readJSON('yz_rot_mig2', false)) {
+        T.writeJSON(LS_MODE, 'mine');
+        T.writeJSON('yz_rot_mig2', true);
+    }
+
+    var state = {
+        themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '',
+        mode: T.readJSON(LS_MODE, 'mine') || 'mine',
+        picker: false, query: '', boards: [], boardsLoading: false, boardsErr: '', boardsTried: false
+    };
 
     function el(tag, cls, html) { var d = document.createElement(tag); if (cls) d.className = cls; if (html != null) d.innerHTML = html; return d; }
+    function keyOf(t) { return t.src + ':' + t.code; }
 
-    /* ---------- 快照工具 ---------- */
+    /* ---------- 同花顺官方接口 ---------- */
+    function thsKey() { return String(T.readJSON('yz_ths_key', '') || '').trim(); }
+    function hasThs() { return !!thsKey(); }
+    function thsGet(path, ms) {
+        ms = ms || 15000;
+        var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, ms);
+        var opt = { cache: 'no-store', credentials: 'omit', headers: { 'X-api-key': thsKey() } };
+        if (ctl) opt.signal = ctl.signal;
+        return fetch(THS_BASE + path, opt).then(function (r) {
+            clearTimeout(timer);
+            if (r.status === 429) throw new Error('接口限流，稍后再试');
+            return r.json();
+        }).then(function (j) {
+            if (!j || j.code !== 0) throw new Error((j && j.message) || '接口返回异常');
+            return j.data;
+        }).catch(function (e) { clearTimeout(timer); throw e; });
+    }
+    function msToDate(ms) { return new Date(Number(ms) + 8 * 3600000).toISOString().slice(0, 10); }
+
+    /* 概念 + 行业全量清单（供搜索添加） */
+    function thsBoards(force) {
+        var c = T.readJSON(LS_THS_BOARDS, null);
+        if (!force && c && c.date === T.todayKey() && c.list && c.list.length) return Promise.resolve(c.list);
+        if (!hasThs()) return Promise.resolve((c && c.list) || []);
+        return Promise.all([
+            thsGet('/api/a-share-index/catalog/ths-index-list?tag=cn_concept'),
+            thsGet('/api/a-share-index/catalog/ths-index-list?tag=industry')
+        ]).then(function (r) {
+            var list = [];
+            (r[0].item || []).forEach(function (x) { list.push({ code: x.thscode, name: x.name, kind: 'concept', src: 'ths' }); });
+            (r[1].item || []).forEach(function (x) { list.push({ code: x.thscode, name: x.name, kind: 'industry', src: 'ths' }); });
+            T.writeJSON(LS_THS_BOARDS, { date: T.todayKey(), list: list });
+            return list;
+        }).catch(function (e) {
+            if (c && c.list && c.list.length) return c.list;   /* 拉取失败用旧清单，仍可选题材 */
+            throw e;
+        });
+    }
+
+    /* 东财清单（未配Key时的兜底搜索源） */
+    function emBoards() {
+        return T.loadConceptMeta().then(function (m) {
+            var list = [];
+            Object.keys(m.map || {}).forEach(function (bk) { list.push({ code: bk, name: m.map[bk], kind: 'concept', src: 'em' }); });
+            Object.keys(m.ind || {}).forEach(function (bk) { list.push({ code: bk, name: m.ind[bk], kind: 'industry', src: 'em' }); });
+            return list;
+        }).catch(function () { return []; });
+    }
+
+    function loadBoards(force) {
+        state.boardsLoading = true; state.boardsErr = '';
+        var p = hasThs() ? thsBoards(force) : emBoards();
+        return p.then(function (list) {
+            state.boards = list || [];
+            state.boardsLoading = false;
+            if (!state.boards.length) state.boardsErr = hasThs() ? '板块清单拉取失败，点重试' : '未配置数据源Key且东财清单不可用';
+            return state.boards;
+        }, function (e) {
+            state.boardsLoading = false;
+            state.boardsErr = '板块清单拉取失败：' + (e && e.message ? e.message : '网络异常');
+            return [];
+        });
+    }
+
+    /* ---------- 追踪名单 ---------- */
+    function track() { return T.readJSON(LS_TRACK, []) || []; }
+    function inTrack(code) { var f = false; track().forEach(function (x) { if (x.code === code) f = true; }); return f; }
+    function addTrack(item) {
+        var list = track();
+        if (inTrack(item.code)) { T.toast('已在追踪名单'); return false; }
+        list.push({ code: item.code, name: item.name, kind: item.kind, src: item.src, at: Date.now() });
+        T.writeJSON(LS_TRACK, list);
+        T.toast('已加入追踪：' + item.name, 'ok');
+        return true;
+    }
+    function removeTrack(code, name) {
+        return T.confirm('不再追踪「' + name + '」？', '移除', '取消').then(function (ok) {
+            if (!ok) return false;
+            T.writeJSON(LS_TRACK, track().filter(function (x) { return x.code !== code; }));
+            T.toast('已移除：' + name);
+            return true;
+        });
+    }
+
+    /* ---------- 快照工具（涨停 / 龙虎榜，按东财概念名匹配） ---------- */
     function allSnaps() {
         var out = {};
         try {
@@ -45,34 +143,25 @@
     function conceptCount(snap, name, stockMap) {
         if (!snap || !snap.zt) return 0;
         var n = 0;
-        snap.zt.forEach(function (s) {
-            var cs = stockMap[String(s.code)] || [];
-            if (cs.indexOf(name) >= 0) n++;
-        });
+        snap.zt.forEach(function (s) { if ((stockMap[String(s.code)] || []).indexOf(name) >= 0) n++; });
         return n;
     }
     function conceptNet(snap, name, stockMap) {
         if (!snap || !snap.lhb) return 0;
         var net = 0;
-        snap.lhb.forEach(function (s) {
-            var cs = stockMap[String(s.code)] || [];
-            if (cs.indexOf(name) >= 0) net += Number(s.net) || 0;
-        });
+        snap.lhb.forEach(function (s) { if ((stockMap[String(s.code)] || []).indexOf(name) >= 0) net += Number(s.net) || 0; });
         return net;
     }
     function conceptLeader(snap, name, stockMap) {
         if (!snap || !snap.zt) return '';
         var best = null;
         snap.zt.forEach(function (s) {
-            var cs = stockMap[String(s.code)] || [];
-            if (cs.indexOf(name) >= 0) {
-                if (!best || (s.lbc || 1) > (best.lbc || 1)) best = s;
-            }
+            if ((stockMap[String(s.code)] || []).indexOf(name) >= 0) { if (!best || (s.lbc || 1) > (best.lbc || 1)) best = s; }
         });
         return best ? best.name : '';
     }
 
-    /* ---------- 东财板块排行（热门概念 / 行业，涨幅榜 + 主力净额榜） ---------- */
+    /* ---------- 东财排行（发现模式） ---------- */
     function fetchRank(fs, fid, pz) {
         var url = API_CONCEPT + '?pn=1&pz=' + pz + '&po=1&np=1&fltt=2&invt=2&fid=' + fid + '&fs=' + fs + '&fields=f12,f14,f3,f62&_=' + Date.now();
         return T.fetchJSON(url, 9000, 2).then(function (j) {
@@ -87,10 +176,8 @@
         var key = LS_RANK + T.todayKey();
         if (!force) { var c = T.readJSON(key, null); if (c && c.cc) return Promise.resolve(c); }
         return Promise.all([
-            fetchRank('m:90+t:3', 'f3', 40),   // 概念涨幅榜
-            fetchRank('m:90+t:3', 'f62', 40),  // 概念主力净额榜
-            fetchRank('m:90+t:2', 'f3', 30),   // 行业涨幅榜
-            fetchRank('m:90+t:2', 'f62', 30)   // 行业主力净额榜
+            fetchRank('m:90+t:3', 'f3', 40), fetchRank('m:90+t:3', 'f62', 40),
+            fetchRank('m:90+t:2', 'f3', 30), fetchRank('m:90+t:2', 'f62', 30)
         ]).then(function (r) {
             var rank = { cc: r[0], cn: r[1], ic: r[2], inn: r[3] };
             T.writeJSON(key, rank);
@@ -98,9 +185,7 @@
         });
     }
 
-    /* ---------- 候选题材：以东财排行 gated，剔除统计/风格板块 ---------- */
-    function pickThemes(meta, snaps, stockMap, rank, mode) {
-        var pin = T.readJSON(LS_PIN, []) || [];
+    function pickFromRank(meta, snaps, stockMap, rank, mode) {
         var latest = latestSnap(snaps);
         var lists = (mode === 'industry') ? [rank.ic, rank.inn] : [rank.cc, rank.cn];
         var cand = {}, score = {};
@@ -108,10 +193,9 @@
             (list || []).forEach(function (x, idx) {
                 if (!x || !x.name || T.isNoise(x.name)) return;
                 if (!cand[x.name]) cand[x.name] = { bk: x.bk };
-                score[x.name] = (score[x.name] || 0) + (list.length - idx);  // 排名越前权重越高
+                score[x.name] = (score[x.name] || 0) + (list.length - idx);
             });
         });
-        /* 涨停快照加权（概念模式）：捕捉前期活跃、当前正在调整的题材 */
         if (latest && mode !== 'industry') {
             var cnt = {};
             (latest.data.zt || []).forEach(function (s) {
@@ -119,56 +203,54 @@
             });
             Object.keys(cnt).forEach(function (n) {
                 if (T.isNoise(n)) return;
-                if (!cand[n]) {
-                    var bk = meta.rev && meta.rev[n];
-                    if (!bk) return;
-                    cand[n] = { bk: bk };
-                }
+                if (!cand[n]) { var bk = meta.rev && meta.rev[n]; if (!bk) return; cand[n] = { bk: bk }; }
                 score[n] = (score[n] || 0) + cnt[n] * 3;
             });
         }
         var names = Object.keys(cand);
         names.sort(function (a, b) { return (score[b] || 0) - (score[a] || 0); });
         var cap = (mode === 'industry') ? 12 : 16;
-        var picked = [], pickedNames = [];
-        pin.forEach(function (n) {
-            if (pickedNames.indexOf(n) >= 0) return;
-            var bk = (cand[n] && cand[n].bk) || (meta.rev && meta.rev[n]);
-            if (bk) { picked.push({ name: n, bk: bk, pinned: true }); pickedNames.push(n); }
+        return names.slice(0, cap).map(function (n) {
+            return { name: n, code: cand[n].bk, kind: mode === 'industry' ? 'industry' : 'concept', src: 'em' };
         });
-        names.forEach(function (n) {
-            if (picked.length < cap && pickedNames.indexOf(n) < 0) { picked.push({ name: n, bk: cand[n].bk, pinned: false }); pickedNames.push(n); }
-        });
-        return picked;
     }
 
-    /* ---------- 板块K线 ---------- */
+    /* ---------- K线 ---------- */
+    function thsKlineBatch(codes) {
+        var end = Date.now(), start = end - 240 * 86400000;
+        var path = '/api/a-share-index/prices/historical-batch?thscodes=' + encodeURIComponent(codes.join(',')) +
+            '&interval=1d&start=' + start + '&end=' + end;
+        return thsGet(path, 20000).then(function (d) {
+            var out = {};
+            (d.item || []).forEach(function (g) {
+                var bars = [], prev = null;
+                (g.item || []).forEach(function (b) {
+                    var c = Number(b.close_price);
+                    if (prev != null && prev > 0) bars.push({ date: msToDate(b.date_ms), close: c, pct: (c / prev - 1) * 100 });
+                    prev = c;
+                });
+                if (bars.length) out[g.thscode] = bars;
+            });
+            return out;
+        });
+    }
     function fetchSectorKline(bk) {
         var url = API_KLINE + '?secid=90.' + bk + '&klt=101&fqt=1&lmt=80&end=20500101' +
             '&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&_=' + Date.now();
         return T.fetchJSON(url, 12000).then(function (j) {
             var d = j && j.data;
             if (!d || !d.klines) return null;
-            return d.klines.map(function (line) {
-                var a = line.split(',');
-                return { date: a[0], close: +a[2], pct: +a[8] };
-            });
+            return d.klines.map(function (line) { var a = line.split(','); return { date: a[0], close: +a[2], pct: +a[8] }; });
         }).catch(function () { return null; });
     }
 
     function analyze(bars) {
-        var n = bars.length;
-        var last = bars[n - 1];
-        var todayPct = last.pct;
-        /*  trailing 连阴（含今日） */
+        var n = bars.length, last = bars[n - 1], todayPct = last.pct;
         var consecNeg = 0;
         for (var i = n - 1; i >= 0 && bars[i].pct < 0; i--) consecNeg++;
-        /* 截至昨日的连阴 */
         var negBefore = 0;
         for (var j = n - 2; j >= 0 && bars[j].pct < 0; j--) negBefore++;
-        /* 主升日间隔（近60根，pct>=2） */
-        var win = bars.slice(Math.max(0, n - 60));
-        var mainIdx = [];
+        var win = bars.slice(Math.max(0, n - 60)), mainIdx = [];
         win.forEach(function (b, k) { if (b.pct >= 2) mainIdx.push(k); });
         var gaps = [];
         for (var k = 1; k < mainIdx.length; k++) gaps.push(mainIdx[k] - mainIdx[k - 1]);
@@ -194,46 +276,70 @@
         var stockMap = T.readJSON('yz_stock_concept_v2', {}) || {};
         var today = T.todayKey();
         var snapToday = snaps[today] || null;
-        var snapDates = Object.keys(snaps).sort();
-        var yestDate = null;
+        var snapDates = Object.keys(snaps).sort(), yestDate = null;
         for (var i = snapDates.length - 1; i >= 0; i--) { if (snapDates[i] < today) { yestDate = snapDates[i]; break; } }
         var snapYest = yestDate ? snaps[yestDate] : null;
 
-        return Promise.all([T.loadConceptMeta(), loadBoardRank(force)]).then(function (res) {
+        var themes;
+        if (state.mode === 'mine') {
+            themes = track().map(function (x) { return { name: x.name, code: x.code, kind: x.kind, src: x.src || 'em' }; });
+            if (!themes.length) { state.themes = []; state.loading = false; state.progress = ''; return Promise.resolve(); }
+        }
+
+        var metaP = T.loadConceptMeta().catch(function () { return T.readJSON('yz_concept_meta_v2', {}) || {}; });
+        var rankP = (state.mode === 'mine') ? Promise.resolve(null) : loadBoardRank(force);
+
+        return Promise.all([metaP, rankP]).then(function (res) {
             var meta = res[0], rank = res[1];
-            var themes = pickThemes(meta, snaps, stockMap, rank, state.mode);
-            if (!themes.length) throw new Error('暂无可分析的题材（板块排行接口为空）');
+            if (state.mode !== 'mine') {
+                themes = pickFromRank(meta, snaps, stockMap, rank, state.mode);
+                if (!themes.length) throw new Error('排行接口为空，可切到「我的追踪」自选题材');
+            }
             var cacheKey = LS_ROTK + today;
             var cache = force ? null : T.readJSON(cacheKey, null);
             var kmap = (cache && cache.kmap) || {};
-            var todo = themes.filter(function (t) { return !kmap[t.bk]; });
+            var todo = themes.filter(function (t) { return !kmap[keyOf(t)]; });
+            var thsTodo = todo.filter(function (t) { return t.src === 'ths'; });
+            var emTodo = todo.filter(function (t) { return t.src !== 'ths'; });
             state.progress = '拉取 ' + todo.length + ' 个题材K线…'; if (onProgress) onProgress();
-            return T.eachLimit(todo, 4, function (t) {
-                return fetchSectorKline(t.bk).then(function (bars) { if (bars && bars.length) kmap[t.bk] = bars; });
-            }).then(function () {
+
+            var chunks = [];
+            for (var c = 0; c < thsTodo.length; c += 10) chunks.push(thsTodo.slice(c, c + 10));
+            var pThs = T.eachLimit(chunks, 2, function (group) {
+                return thsKlineBatch(group.map(function (t) { return t.code; })).then(function (m) {
+                    Object.keys(m).forEach(function (code) { kmap['ths:' + code] = m[code]; });
+                }).catch(function () {});
+            });
+            var pEm = T.eachLimit(emTodo, 4, function (t) {
+                return fetchSectorKline(t.code).then(function (bars) { if (bars && bars.length) kmap['em:' + t.code] = bars; });
+            });
+
+            return Promise.all([pThs, pEm]).then(function () {
                 T.writeJSON(cacheKey, { kmap: kmap });
                 var result = [];
                 themes.forEach(function (t) {
-                    var bars = kmap[t.bk];
+                    var bars = kmap[keyOf(t)];
                     if (!bars || bars.length < 5) return;
                     var a = analyze(bars);
-                    a.name = t.name; a.bk = t.bk; a.pinned = t.pinned;
+                    a.name = t.name; a.code = t.code; a.src = t.src; a.kind = t.kind;
+                    a.tracked = inTrack(t.code);
                     a.todayCount = conceptCount(snapToday, t.name, stockMap);
                     a.yestCount = conceptCount(snapYest, t.name, stockMap);
                     a.todayNet = conceptNet(snapToday, t.name, stockMap);
                     a.snaps = snaps; a.stockMap = stockMap;
                     result.push(a);
                 });
-                /*  pinned 优先，其余按轮动窗口/连调天数排序 */
-                result.sort(function (x, y) {
-                    if (x.pinned !== y.pinned) return x.pinned ? -1 : 1;
-                    var wx = x.state === '轮动窗口' ? 1 : 0, wy = y.state === '轮动窗口' ? 1 : 0;
-                    if (wx !== wy) return wy - wx;
-                    return y.consecNeg - x.consecNeg;
-                });
+                if (state.mode !== 'mine') {
+                    result.sort(function (x, y) {
+                        var wx = x.state === '轮动窗口' ? 1 : 0, wy = y.state === '轮动窗口' ? 1 : 0;
+                        if (wx !== wy) return wy - wx;
+                        return y.consecNeg - x.consecNeg;
+                    });
+                }
                 state.themes = result;
                 state.updatedAt = T.pad(new Date().getHours()) + ':' + T.pad(new Date().getMinutes());
                 state.loading = false; state.progress = '';
+                if (!result.length && themes.length) state.error = '题材K线拉取失败，点右上刷新重试';
             });
         }).catch(function (e) {
             state.loading = false; state.progress = '';
@@ -252,33 +358,47 @@
 
     function render(root) {
         root.innerHTML = '';
+        var mine = state.mode === 'mine';
+        var n = track().length;
+        var winCnt = 0, adjCnt = 0;
+        state.themes.forEach(function (t) { if (t.state === '轮动窗口') winCnt++; else if (t.consecNeg > 0) adjCnt++; });
+
         var head = el('div', 'rot-head');
-        head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + state.themes.length + ' 题材</span></div>' +
-            '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') +
-            '来源：东财' + (state.mode === 'industry' ? '行业' : '概念') + '排行(涨幅+主力净额) · 红涨绿跌 · 点题材看节奏</div>';
+        var sub = mine
+            ? '自选题材 · 点行看节奏' + (state.themes.length ? ' · 轮动窗口 ' + winCnt + ' / 调整中 ' + adjCnt : '')
+            : '东财' + (state.mode === 'industry' ? '行业' : '概念') + '排行（发现用，可加入追踪）';
+        head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + (mine ? n + ' 追踪' : state.themes.length + ' 题材') + '</span></div>' +
+            '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') + sub + '</div>';
         root.appendChild(head);
 
         var src = el('div', 'rot-src');
-        [['concept', '概念排行'], ['industry', '行业排行']].forEach(function (m) {
+        [['mine', '我的追踪'], ['concept', '概念排行'], ['industry', '行业排行']].forEach(function (m) {
             var b = el('div', 'rot-src-btn' + (state.mode === m[0] ? ' on' : ''), m[1]);
             b.onclick = function () {
                 if (state.mode === m[0] || state.loading) return;
                 state.mode = m[0]; T.writeJSON(LS_MODE, m[0]);
-                state.themes = []; state.expanded = {};
+                state.themes = []; state.expanded = {}; state.error = '';
+                if (m[0] === 'mine' && !track().length) state.picker = true;
                 window.__renderRotation(root, true);
             };
             src.appendChild(b);
         });
         root.appendChild(src);
 
+        if (mine) renderTrackBar(root);
+
         var msg = el('div', 'rot-msg');
         root.appendChild(msg);
         if (state.loading) { msg.innerHTML = '<span class="tp-hint">' + (state.progress || '分析中…') + '</span>'; return; }
-        if (state.error) { msg.innerHTML = '<span class="tp-hint err">' + state.error + '（点右上刷新重试）</span>'; return; }
-        if (!state.themes.length) { msg.innerHTML = '<span class="tp-hint">暂无题材数据</span>'; return; }
+        if (state.error) { msg.innerHTML = '<span class="tp-hint err">' + state.error + '</span>'; return; }
+        if (!state.themes.length) {
+            if (mine) {
+                msg.innerHTML = '<span class="tp-hint">还没有追踪任何题材。<br>点上方「＋ 添加题材」搜索，例如 <b>机器人</b>、<b>旅游</b>、<b>算力</b>，加入后这里只显示你自己盯的板块。</span>';
+            } else { msg.innerHTML = '<span class="tp-hint">暂无题材数据</span>'; }
+            return;
+        }
         msg.style.display = 'none';
 
-        /* 矩阵 */
         var scroll = el('div', 'rot-scroll');
         var table = el('table', 'rot-matrix');
         var dates = state.themes[0].last12.map(function (b) { return b.date.slice(5); });
@@ -288,7 +408,7 @@
         var tbody = '';
         state.themes.forEach(function (t, idx) {
             tbody += '<tr data-idx="' + idx + '"><td class="rot-namecol"><span class="rot-dot ' + t.stateCls + '"></span>' +
-                (t.pinned ? '★' : '') + t.name + '</td>';
+                (!mine && t.tracked ? '✓' : '') + t.name + '</td>';
             t.last12.forEach(function (b) {
                 tbody += '<td style="background:' + heatColor(b.pct) + '">' + (b.pct > 0 ? '+' : '') + b.pct.toFixed(1) + '</td>';
             });
@@ -308,57 +428,166 @@
         detail.id = 'rotDetail';
         root.appendChild(detail);
 
-        /* 行点击 */
         var rows = table.querySelectorAll('tbody tr');
         for (var i = 0; i < rows.length; i++) {
             (function (tr) {
                 tr.onclick = function () {
-                    var idx = +tr.getAttribute('data-idx');
-                    var t = state.themes[idx];
-                    if (state.expanded[t.name]) { state.expanded[t.name] = false; detail.innerHTML = ''; tr.classList.remove('on'); }
+                    var idx = +tr.getAttribute('data-idx'), t = state.themes[idx];
+                    if (state.expanded[t.code]) { state.expanded[t.code] = false; detail.innerHTML = ''; tr.classList.remove('on'); }
                     else {
-                        state.expanded = {}; state.expanded[t.name] = true;
+                        state.expanded = {}; state.expanded[t.code] = true;
                         for (var j = 0; j < rows.length; j++) rows[j].classList.remove('on');
                         tr.classList.add('on');
-                        renderDetail(detail, t);
+                        renderDetail(detail, t, root);
                     }
                 };
             })(rows[i]);
         }
-        /* 默认展开第一个 */
         if (state.themes.length) {
-            state.expanded[state.themes[0].name] = true;
+            state.expanded[state.themes[0].code] = true;
             rows[0].classList.add('on');
-            renderDetail(detail, state.themes[0]);
+            renderDetail(detail, state.themes[0], root);
         }
     }
 
-    function renderDetail(detail, t) {
+    /* 追踪名单条 + 搜索添加面板 */
+    function renderTrackBar(root) {
+        var bar = el('div', 'rot-track');
+        var list = track();
+        if (list.length) {
+            var chips = el('div', 'rot-chips');
+            list.forEach(function (x) {
+                var chip = el('span', 'rot-tchip');
+                chip.innerHTML = '<b>' + x.name + '</b><i class="rot-tchip-x">×</i>';
+                chip.querySelector('.rot-tchip-x').onclick = function (ev) {
+                    ev.stopPropagation();
+                    removeTrack(x.code, x.name).then(function (ok) {
+                        if (!ok) return;
+                        state.themes = state.themes.filter(function (t) { return t.code !== x.code; });
+                        state.expanded = {};
+                        render(root);
+                    });
+                };
+                chips.appendChild(chip);
+            });
+            bar.appendChild(chips);
+        }
+        var addBtn = el('div', 'rot-add' + (state.picker ? ' on' : ''), state.picker ? '收起添加' : '＋ 添加题材');
+        addBtn.onclick = function () {
+            state.picker = !state.picker;
+            if (state.picker && !state.boards.length && !state.boardsLoading) {
+                loadBoards(false).then(function () { render(root); });
+            }
+            render(root);
+        };
+        bar.appendChild(addBtn);
+        root.appendChild(bar);
+        if (state.picker) {
+            renderPicker(root);
+            /* 面板打开即自动拉一次清单（失败不循环重试，交由「重试」按钮） */
+            if (!state.boards.length && !state.boardsLoading && !state.boardsTried) {
+                state.boardsTried = true;
+                loadBoards(false).then(function () { render(root); });
+            }
+        }
+    }
+
+    function renderPicker(root) {
+        var box = el('div', 'rot-picker');
+        var tip = el('div', 'rot-pk-tip');
+        tip.innerHTML = hasThs()
+            ? '同花顺官方板块清单：概念 390+ / 行业 320+，输入关键词后点「追踪」'
+            : '未配置数据源Key，当前用东财清单兜底（可在「我的」页填Key启用同花顺官方源）';
+        box.appendChild(tip);
+
+        var inp = el('input', 'rot-pk-inp');
+        inp.type = 'text'; inp.placeholder = '搜索题材名，如 机器人 / 旅游 / 算力 / 军工'; inp.value = state.query;
+        box.appendChild(inp);
+        var res = el('div', 'rot-pk-res');
+        box.appendChild(res);
+        root.appendChild(box);
+
+        function paint() {
+            res.innerHTML = '';
+            if (state.boardsLoading || (!state.boards.length && !state.boardsErr)) { res.innerHTML = '<div class="rot-pk-none">加载板块清单…</div>'; return; }
+            if (state.boardsErr) {
+                var e = el('div', 'rot-pk-none', state.boardsErr + ' <span class="rot-pk-retry">重试</span>');
+                e.querySelector('.rot-pk-retry').onclick = function () { loadBoards(true).then(function () { paint(); }); };
+                res.appendChild(e); return;
+            }
+            var kw = state.query.trim();
+            var hits = state.boards.filter(function (b) { return !kw || b.name.indexOf(kw) >= 0; });
+            hits.sort(function (a, b) {
+                var ai = a.name.indexOf(kw), bi = b.name.indexOf(kw);
+                if (kw && ai !== bi) return ai - bi;
+                return a.name.localeCompare(b.name);
+            });
+            hits = hits.slice(0, 40);
+            if (!hits.length) { res.innerHTML = '<div class="rot-pk-none">无匹配板块，换个关键词试试</div>'; return; }
+            hits.forEach(function (b) {
+                var item = el('div', 'rot-pk-item');
+                var done = inTrack(b.code);
+                item.innerHTML = '<span><b>' + b.name + '</b><i class="rot-pk-kind ' + b.kind + '">' +
+                    (b.kind === 'industry' ? '行业' : '概念') + '</i><i class="rot-pk-code">' + b.code + '</i></span>';
+                var btn = el('span', 'rot-pk-add' + (done ? ' done' : ''), done ? '已追踪' : '追踪');
+                btn.onclick = function () {
+                    if (done) return;
+                    if (addTrack(b)) {
+                        btn.textContent = '已追踪'; btn.classList.add('done');
+                        state.themes = []; state.expanded = {};
+                        window.__renderRotation(root, true);
+                    }
+                };
+                item.appendChild(btn);
+                res.appendChild(item);
+            });
+        }
+        var timer = null;
+        inp.oninput = function () {
+            state.query = inp.value;
+            clearTimeout(timer);
+            timer = setTimeout(paint, 200);
+        };
+        paint();
+        setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
+    }
+
+    function renderDetail(detail, t, root) {
         detail.innerHTML = '';
         var card = el('div', 'rot-card');
         var back = t.state === '回流首日';
-        var yang = t.todayPct > 0;
-        var ztUp = t.todayCount > t.yestCount;
-        var netPos = t.todayNet > 0;
+        var yang = t.todayPct > 0, ztUp = t.todayCount > t.yestCount, netPos = t.todayNet > 0;
         function chip(ok, txt) { return '<span class="rot-chip ' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + txt + '</span>'; }
         card.innerHTML =
             '<div class="rot-card-h"><b>' + t.name + '</b><span class="rot-badge ' + t.stateCls + '">' + t.state + '</span>' +
-            '<span class="rot-pin' + (t.pinned ? ' on' : '') + '">' + (t.pinned ? '★已关注' : '☆关注') + '</span></div>' +
+            '<span class="rot-pin' + (t.tracked ? ' on' : '') + '">' + (t.tracked ? '✓已追踪' : '＋加入追踪') + '</span></div>' +
             '<div class="rot-card-r">今日 <span class="' + T.signClass(t.todayPct) + '">' + T.fmtPct(t.todayPct) + '</span>' +
             ' · 连调 <b>' + t.consecNeg + '</b> 天 · 主升间隔均值 <b>' + t.avgInterval.toFixed(1) + '</b> 天 · 轮动阈值 <b>' + t.threshold + '</b> 天</div>' +
             '<div class="rot-card-r">涨停 今 <b>' + t.todayCount + '</b> 家 / 昨 ' + t.yestCount + ' 家 · 龙虎榜净额 <span class="' + T.signClass(t.todayNet) + '">' + T.fmtMoney(t.todayNet) + '</span></div>' +
             ((back || t.state === '轮动窗口') ? '<div class="rot-card-r rot-confirm">回流确认：' + chip(yang, '阳线') + chip(ztUp, '涨停回升') + chip(netPos, '净额转正') + '</div>' : '') +
-            '<div class="rot-note">' + explain(t) + '</div>';
-        card.querySelector('.rot-pin').onclick = function () { togglePin(t.name); };
+            '<div class="rot-note">' + explain(t) + '</div>' +
+            (t.src === 'ths' ? '<div class="rot-src-note">板块K线来自同花顺官方（' + t.code + '）；涨停/龙虎统计按东财概念名匹配，名称不同则为 0，以K线节奏为准。</div>' : '');
+        card.querySelector('.rot-pin').onclick = function () {
+            if (t.tracked) {
+                removeTrack(t.code, t.name).then(function (ok) {
+                    if (!ok) return;
+                    t.tracked = false;
+                    if (state.mode === 'mine') {
+                        state.themes = state.themes.filter(function (x) { return x.code !== t.code; });
+                        state.expanded = {};
+                        render(root);
+                    } else { renderDetail(detail, t, root); }
+                });
+            } else {
+                if (addTrack({ code: t.code, name: t.name, kind: t.kind, src: t.src })) { t.tracked = true; renderDetail(detail, t, root); }
+            }
+        };
         detail.appendChild(card);
 
-        /* 时间轴 */
         var tl = el('div', 'rot-timeline');
         tl.innerHTML = '<div class="rot-tl-title">近10日复盘（领涨股来自本地涨停快照，无快照日记 —）</div>';
-        var bars = t.bars.slice(-10);
-        bars.forEach(function (b) {
-            var snap = t.snaps[b.date];
-            var leader = conceptLeader(snap, t.name, t.stockMap);
+        t.bars.slice(-10).forEach(function (b) {
+            var leader = conceptLeader(t.snaps[b.date], t.name, t.stockMap);
             var row = el('div', 'rot-tl-row');
             var w = Math.min(100, Math.abs(b.pct) * 18);
             row.innerHTML = '<span class="rot-tl-d">' + b.date.slice(5) + '</span>' +
@@ -378,23 +607,12 @@
         return '调整第' + t.consecNeg + '天，距轮动阈值还差 ' + Math.max(0, t.threshold - t.consecNeg) + ' 天，未到窗口先观望。';
     }
 
-    function togglePin(name) {
-        var pin = T.readJSON(LS_PIN, []) || [];
-        var i = pin.indexOf(name);
-        if (i >= 0) pin.splice(i, 1); else pin.push(name);
-        T.writeJSON(LS_PIN, pin);
-        var t = null;
-        state.themes.forEach(function (x) { if (x.name === name) t = x; });
-        if (t) t.pinned = pin.indexOf(name) >= 0;
-        var detail = document.getElementById('rotDetail');
-        if (detail && t) renderDetail(detail, t);
-    }
-
     window.__renderRotation = function (container, force) {
         if (!container) return;
         render(container);
         if (state.loading) return;
         if (force || !state.themes.length) {
+            if (state.mode === 'mine' && !track().length) { state.picker = true; render(container); return; }
             state.loading = true; render(container);
             load(force, function () { render(container); }).then(function () { render(container); }, function () { render(container); });
         }

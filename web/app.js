@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.6.1';
+    var WEB_VERSION = '1.6.2';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -160,6 +160,56 @@
         sec2.appendChild(cl);
         scroll.appendChild(sec2);
 
+        /* 数据源 Key（同花顺官方金融数据API，只存本机） */
+        var secK = el('div', 'mine-sec');
+        secK.appendChild(el('div', 'mine-sec-t', '数据源（同花顺官方API）'));
+        var kState = el('div', 'mine-key-state');
+        var savedKey = String(T.readJSON('yz_ths_key', '') || '');
+        kState.textContent = savedKey ? '已配置 Key（' + savedKey.slice(0, 9) + '… 共' + savedKey.length + '位），轮动使用同花顺官方板块数据' : '未配置：轮动回退东财接口';
+        if (savedKey) kState.className = 'mine-key-state ok';
+        secK.appendChild(kState);
+        var kInp = el('input', 'mine-key-inp');
+        kInp.type = 'password'; kInp.placeholder = '粘贴 API Key（sk-fuyao-…），仅保存在本机';
+        kInp.value = savedKey;
+        secK.appendChild(kInp);
+        var kTools = el('div', 'mine-tools');
+        var kSave = el('div', 'mine-btn', '保存并测试');
+        kSave.onclick = function () {
+            var v = kInp.value.trim();
+            if (!v) { T.toast('请先粘贴 Key', 'err'); return; }
+            T.writeJSON('yz_ths_key', v);
+            kState.className = 'mine-key-state'; kState.textContent = '测试连接中…';
+            fetch('https://fuyao.aicubes.cn/api/a-share-index/catalog/ths-index-list?tag=industry', {
+                cache: 'no-store', credentials: 'omit', headers: { 'X-api-key': v }
+            }).then(function (r) { return r.json(); }).then(function (j) {
+                if (j && j.code === 0) {
+                    var n = (j.data && j.data.item || []).length;
+                    kState.className = 'mine-key-state ok';
+                    kState.textContent = '连接成功：行业指数 ' + n + ' 个，轮动已切到同花顺官方源';
+                    T.writeJSON('yz_ths_boards_v1', null);
+                    T.toast('数据源已启用', 'ok');
+                } else {
+                    kState.className = 'mine-key-state err';
+                    kState.textContent = '连接失败：' + ((j && j.message) || '未知错误');
+                }
+            }).catch(function () {
+                kState.className = 'mine-key-state err'; kState.textContent = '连接失败：网络异常';
+            });
+        };
+        var kClear = el('div', 'mine-btn', '清除Key');
+        kClear.onclick = function () {
+            T.confirm('清除本机保存的 API Key？清除后轮动回退东财接口。', '清除', '取消').then(function (ok) {
+                if (!ok) return;
+                T.writeJSON('yz_ths_key', ''); kInp.value = '';
+                kState.className = 'mine-key-state'; kState.textContent = '未配置：轮动回退东财接口';
+                T.toast('已清除');
+            });
+        };
+        kTools.appendChild(kSave); kTools.appendChild(kClear);
+        secK.appendChild(kTools);
+        secK.appendChild(el('div', 'mine-ver-note', 'Key 只存在这台手机的本地存储里，不会上传、也不会写进安装包；导出备份时不包含 Key。'));
+        scroll.appendChild(secK);
+
         /* 版本信息（仅显示，更新仍为启动自动） */
         var secV = el('div', 'mine-sec');
         secV.appendChild(el('div', 'mine-sec-t', '版本信息'));
@@ -189,7 +239,7 @@
         var out = {};
         for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
-            if (k && k.indexOf('yz_') === 0) {
+            if (k && k.indexOf('yz_') === 0 && k !== 'yz_ths_key') {
                 try { out[k] = JSON.parse(localStorage.getItem(k)); } catch (e) { out[k] = localStorage.getItem(k); }
             }
         }
