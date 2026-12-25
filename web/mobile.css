@@ -272,6 +272,25 @@ th { font-size: 12.5px !important; }
 }
 #mBack:active { background: #241a06; }
 
+/* ---------- K线按钮（股票明细层右下角） ---------- */
+#mKline {
+    display: none;
+    position: fixed;
+    right: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 30000;
+    padding: 10px 16px;
+    font-size: 14px;
+    color: #ffb74d;
+    background: rgba(18,18,18,0.94);
+    border: 1px solid #6b5220;
+    border-radius: 22px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.8);
+    align-items: center;
+    gap: 4px;
+}
+#mKline:active { background: #241a06; }
+
 /* ---------- 日历弹层 ---------- */
 #calPopup { z-index: 30000 !important; }
 #calPopup td, #calPopup th { padding: 8px 4px !important; font-size: 13px !important; }

@@ -58,6 +58,8 @@
     var userTap = false;
     var inGetSource = false;
     var suppressUntil = 0;
+    var lastStock = '';          // 最近一次真实点击的股票代码（供K线按钮用）
+    var kTipShown = false;
 
     function markTap() {
         userTap = true;
@@ -100,6 +102,16 @@
 
         var back = document.getElementById('mBack');
         if (back) back.style.display = (target === list) ? 'none' : 'flex';
+
+        var kb = document.getElementById('mKline');
+        if (kb) {
+            var showK = (stage === 'stock') && !!lastStock && typeof window.__showKline === 'function';
+            kb.style.display = showK ? 'flex' : 'none';
+            if (showK && !kTipShown) {
+                kTipShown = true;
+                showTip('点右下「K线」或长按股票名可看K线');
+            }
+        }
     }
 
     /* 表格比屏幕宽时，顶部提示可以左右滑动 */
@@ -141,6 +153,7 @@
             var r = orig.apply(this, arguments);
             log(name + ' tapped=' + tapped + ' stage=' + stage);
             if (tapped) {
+                if (name === 'lhb' && arguments[0]) lastStock = String(arguments[0]).replace(/\D/g, '');
                 stage = nextStage;
                 suppressUntil = Date.now() + 900;   // 抑制紧接着的自动选中（列表首行）继续下钻
                 applyStage();
@@ -211,6 +224,22 @@
         document.body.appendChild(back);
     }
 
+    /* ---------- K线按钮（股票明细层右下角） ---------- */
+    function ensureKlineButton() {
+        if (document.getElementById('mKline')) return;
+        var btn = document.createElement('div');
+        btn.id = 'mKline';
+        btn.innerHTML = 'K线';
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (lastStock && typeof window.__showKline === 'function') {
+                window.__showKline(lastStock);
+            }
+        });
+        document.body.appendChild(btn);
+    }
+
     /* ---------- 启动 ---------- */
     window.__LHB_STAGE__ = function () {
         return { stage: stage, tap: userTap, inGetSource: inGetSource, wrapped: !!(window.lhb && window.lhb.__wrapped) };
@@ -240,6 +269,24 @@
             getSource(typeof window.fs === 'number' ? window.fs : 1);
             showTip('已刷新');
         } catch (e) { log('refresh fail ' + e.message); }
+    }
+
+    /* 从触点元素识别股票代码：卡片 title="名称 代码" 或表格 <a onclick='lhb("code",...)'> */
+    function stockCodeFrom(el) {
+        if (!el || !el.closest) return '';
+        var card = el.closest('.yzy-stock-item');
+        if (card) {
+            var t = card.getAttribute('title') || '';
+            var m = t.match(/(\d{6})\s*$/);
+            if (m) return m[1];
+        }
+        var a = el.closest('a');
+        if (a) {
+            var oc = a.getAttribute('onclick') || '';
+            var m2 = oc.match(/lhb\(\s*["'](\d{6})["']/);
+            if (m2) return m2[1];
+        }
+        return '';
     }
 
     var tipEl = null;
@@ -292,6 +339,12 @@
             clearTimeout(longTimer);
             longTimer = setTimeout(function () {
                 if (moved) return;
+                /* 长按股票（卡片或表格里的股票名链接）→ 直接看K线 */
+                var code = stockCodeFrom(longTarget);
+                if (code && typeof window.__showKline === 'function') {
+                    window.__showKline(code);
+                    return;
+                }
                 var cell = longTarget;
                 var txt = cell && cell.textContent ? cell.textContent.trim() : '';
                 if (txt && txt.length < 60) copyText(txt);
@@ -344,6 +397,7 @@
         booted = true;
 
         ensureBackButton();
+        ensureKlineButton();
         wrap('getSource', 'list');
         wrap('lhb', 'stock');
         wrap('yybgp', 'biz');

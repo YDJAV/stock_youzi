@@ -39,7 +39,7 @@ xcrun --sdk iphoneos swiftc \
 
 echo "==> 组装 .app"
 cp Resources/Info.plist "$APP/Info.plist"
-cp web/index.html web/mobile.css web/mobile.js web/topic.js web/jquery.min.js "$APP/web/"
+cp web/index.html web/mobile.css web/mobile.js web/topic.js web/kline.js web/jquery.min.js "$APP/web/"
 if [ -f web-version.json ]; then
   cp web-version.json "$APP/web-version.json"
 fi
