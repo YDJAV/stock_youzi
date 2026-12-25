@@ -1,12 +1,16 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "files": [
     "index.html",
     "jquery.min.js",
     "mobile.css",
     "mobile.js",
     "topic.js",
-    "kline.js"
+    "kline.js",
+    "pool.js",
+    "rotation.js",
+    "hot.js",
+    "app.js"
   ],
   "note": "网页资源版本号，App 启动时会对比这个值，比本地高就自动下载覆盖（无需重装 ipa）"
 }

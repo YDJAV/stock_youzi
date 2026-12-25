@@ -398,17 +398,27 @@
         var wrap = el('div', 'tp-wrap');
 
         var bar = el('div', 'tp-bar');
-        var b1 = el('button', 'tp-seg-btn', '资金主攻');
-        var b2 = el('button', 'tp-seg-btn', '涨停题材');
-        b1.setAttribute('data-mode', 'money');
-        b2.setAttribute('data-mode', 'limit');
-        b1.onclick = function () { switchMode(root, 'money'); };
-        b2.onclick = function () { switchMode(root, 'limit'); };
-        bar.appendChild(b1);
-        bar.appendChild(b2);
+        var modes = [
+            ['money', '资金主攻'], ['limit', '涨停题材'],
+            ['rotation', '轮动'], ['hot', '人气']
+        ];
+        modes.forEach(function (m) {
+            var b = el('button', 'tp-seg-btn', m[1]);
+            b.setAttribute('data-mode', m[0]);
+            b.onclick = function () { switchMode(root, m[0]); };
+            bar.appendChild(b);
+        });
 
         var refresh = el('button', 'tp-refresh', '刷新');
-        refresh.onclick = function () { load(root, true); };
+        refresh.onclick = function () {
+            if (state.mode === 'rotation' || state.mode === 'hot') {
+                var extra = root.querySelector('#tpExtra');
+                if (state.mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, true);
+                else if (state.mode === 'hot' && window.__renderHot) window.__renderHot(extra, true);
+            } else {
+                load(root, true);
+            }
+        };
         bar.appendChild(refresh);
 
         wrap.appendChild(bar);
@@ -425,6 +435,11 @@
         foot.id = 'tpFoot';
         wrap.appendChild(foot);
 
+        var extra = el('div', 'tp-extra');
+        extra.id = 'tpExtra';
+        extra.style.display = 'none';
+        wrap.appendChild(extra);
+
         root.appendChild(wrap);
         markSeg(root);
     }
@@ -440,7 +455,27 @@
     function switchMode(root, mode) {
         state.mode = mode;
         markSeg(root);
-        renderBody(root);
+        var extra = root.querySelector('#tpExtra');
+        var sum = root.querySelector('#tpSummary');
+        var list = root.querySelector('#tpList');
+        var foot = root.querySelector('#tpFoot');
+        if (mode === 'rotation' || mode === 'hot') {
+            if (sum) sum.style.display = 'none';
+            if (list) list.style.display = 'none';
+            if (foot) foot.style.display = 'none';
+            if (extra) {
+                extra.style.display = 'block';
+                if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, false);
+                else if (mode === 'hot' && window.__renderHot) window.__renderHot(extra, false);
+                else extra.innerHTML = '<div class="tp-hint err">模块未加载</div>';
+            }
+        } else {
+            if (extra) extra.style.display = 'none';
+            if (sum) sum.style.display = '';
+            if (list) list.style.display = '';
+            if (foot) foot.style.display = '';
+            renderBody(root);
+        }
     }
 
     function renderBody(root) {
@@ -782,7 +817,23 @@
     window.__YZ_TOPIC__ = {
         strengthScore: strengthScore,
         strengthTag: strengthTag,
+        strengthClass: strengthClass,
         fetchZT: fetchZT,
-        loadConceptMeta: loadConceptMeta
+        fetchLhb: fetchLhb,
+        loadConceptMeta: loadConceptMeta,
+        loadStockConcepts: loadStockConcepts,
+        fetchJSON: fetchJSON,
+        eachLimit: eachLimit,
+        readJSON: readJSON,
+        writeJSON: writeJSON,
+        fmtMoney: fmtMoney,
+        fmtPct: fmtPct,
+        signClass: signClass,
+        marketOf: marketOf,
+        todayKey: todayKey,
+        pad: pad,
+        isNoise: isNoise,
+        currentDate: currentDate,
+        LS_SNAP: LS_SNAP
     };
 })();

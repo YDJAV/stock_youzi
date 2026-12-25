@@ -81,6 +81,13 @@
     }
 
     function applyStage() {
+        /* 股票池/我的模块：#content 已由 app.js 隐藏，这里不再显示明细/浮动按钮 */
+        var mod = window.__YZ_APP__ && window.__YZ_APP__.module;
+        if (mod === 'pool' || mod === 'mine') {
+            var b0 = document.getElementById('mBack'); if (b0) b0.style.display = 'none';
+            var k0 = document.getElementById('mKline'); if (k0) k0.style.display = 'none';
+            return;
+        }
         var ps = panels();
         if (!ps.length) return;
         var list = ps[0];
