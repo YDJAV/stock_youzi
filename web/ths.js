@@ -21,8 +21,11 @@
         return fetch(BASE + path, { cache: 'no-store', credentials: 'omit', headers: { 'X-api-key': key() }, signal: ctl ? ctl.signal : undefined })
             .then(function (r) {
                 clearTimeout(timer);
-                if (r.status === 429) throw new Error('接口限流，稍后重试');
-                return r.json();
+                if (r.status === 429) throw new Error('接口限流（HTTP 429），稍后重试');
+                if (r.status === 401 || r.status === 403) throw new Error('Key 无效或无权限（HTTP ' + r.status + '），到「我的」重新粘贴');
+                if (r.status >= 500) throw new Error('官方服务异常（HTTP ' + r.status + '）');
+                if (!r.ok) throw new Error('请求失败（HTTP ' + r.status + '）');
+                return r.json().catch(function () { throw new Error('返回内容不是JSON（可能被网络劫持/代理拦截）'); });
             })
             .then(function (j) {
                 if (!j || j.code !== 0) throw new Error((j && j.message) || ('接口错误 ' + (j && j.code)));
@@ -31,7 +34,10 @@
             .catch(function (e) {
                 clearTimeout(timer);
                 if (retry > 0) return new Promise(function (r) { setTimeout(r, 800); }).then(function () { return get(path, ms, retry - 1); });
-                throw e;
+                var m = (e && e.message) || String(e);
+                if (e && e.name === 'AbortError') m = '请求超时（' + Math.round(ms / 1000) + '秒），网络慢或被拦截';
+                else if (/Failed to fetch|NetworkError|Load failed/i.test(m)) m = '网络不可达（Failed to fetch）：检查手机网络/是否被拦截';
+                throw new Error(m);
             });
     }
 
