@@ -17,7 +17,7 @@
     var state = { ranks: [], quotes: {}, loading: false, error: '', updatedAt: '', filter: '', progress: '' };
 
     function postJSON(url, body, ms, retry) {
-        ms = ms || 12000; if (retry == null) retry = 1;
+        ms = ms || 12000; if (retry == null) retry = 2;
         var ctl = (typeof AbortController === 'function') ? new AbortController() : null;
         var timer = setTimeout(function () { if (ctl) try { ctl.abort(); } catch (e) {} }, ms);
         return fetch(url, {
@@ -27,9 +27,25 @@
         }).then(function (r) { clearTimeout(timer); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .catch(function (e) {
                 clearTimeout(timer);
-                if (retry > 0) return new Promise(function (r) { setTimeout(r, 600); }).then(function () { return postJSON(url, body, ms, retry - 1); });
+                if (retry > 0) return new Promise(function (r) { setTimeout(r, 700 * (retry + 1)); }).then(function () { return postJSON(url, body, ms, retry - 1); });
                 throw e;
             });
+    }
+
+    /* 最近一日可用缓存（今日接口被限流/断网时回退，标注缓存日期） */
+    function latestHotCache() {
+        var best = null;
+        try {
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf(LS_HOT) === 0) {
+                    var d = k.slice(LS_HOT.length);
+                    var v = T.readJSON(k, null);
+                    if (v && v.ranks && v.ranks.length && (!best || d > best.date)) best = { date: d, ranks: v.ranks, quotes: v.quotes, at: v.at };
+                }
+            }
+        } catch (e) {}
+        return best;
     }
 
     function scToSecid(sc) {
@@ -100,7 +116,15 @@
             })
             .catch(function (e) {
                 state.loading = false; state.progress = '';
-                state.error = '人气榜加载失败：' + (e && e.message ? e.message : '网络异常');
+                /* 今日接口失败（限流/断网）时回退最近一日缓存，避免整页空白 */
+                var fb = latestHotCache();
+                if (fb) {
+                    state.ranks = fb.ranks; state.quotes = fb.quotes || {};
+                    state.updatedAt = (fb.at || '') + '（' + fb.date + ' 缓存）';
+                    state.error = '';
+                    return;
+                }
+                state.error = '人气榜加载失败：' + (e && e.message ? e.message : '网络异常') + '（可能瞬时限流，点右上刷新重试）';
                 throw e;
             });
     }

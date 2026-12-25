@@ -158,12 +158,29 @@
         sec2.appendChild(cl);
         scroll.appendChild(sec2);
 
+        /* 版本与更新（手动） */
+        var secV = el('div', 'mine-sec');
+        secV.appendChild(el('div', 'mine-sec-t', '版本与更新'));
+        var native = window.__YZ_NATIVE__ || null;
+        var curV = native ? native.local : '（浏览器预览）';
+        var vrow = el('div', 'mine-ver');
+        vrow.innerHTML = '<span>当前版本</span><b id="yzCurVer">' + curV + '</b>';
+        var lrow = el('div', 'mine-ver');
+        lrow.innerHTML = '<span>最新版本</span><b id="yzLatestVer">获取中…</b>';
+        secV.appendChild(vrow); secV.appendChild(lrow);
+        var upBtn = el('div', 'mine-btn primary', '检查并更新');
+        upBtn.onclick = function () { doUpdate(upBtn); };
+        secV.appendChild(upBtn);
+        secV.appendChild(el('div', 'mine-ver-note', '已关闭启动自动更新：点「检查并更新」才会下载新版网页资源，完成后自动重载。'));
+        scroll.appendChild(secV);
+        fetchLatestVer(upBtn);
+
         /* 关于 */
         var sec3 = el('div', 'mine-sec');
         sec3.appendChild(el('div', 'mine-sec-t', '关于'));
         var poolN = window.__YZ_POOL__ ? Object.keys(window.__YZ_POOL__.data().stocks).length : 0;
         sec3.appendChild(el('div', 'mine-about',
-            '游资动向 iOS · 网页资源 1.5.1<br>' +
+            '游资动向 iOS · 网页资源 1.6.0<br>' +
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
@@ -237,6 +254,33 @@
             fr.readAsText(f);
         };
         input.click();
+    }
+
+    /* ---------- 版本与手动更新 ---------- */
+    var VERSION_URL = 'https://raw.githubusercontent.com/YDJAV/stock_youzi/main/web-version.json';
+    function cmpVer(a, b) {
+        var x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+        for (var i = 0; i < Math.max(x.length, y.length); i++) { var l = x[i] || 0, r = y[i] || 0; if (l !== r) return l > r ? 1 : -1; }
+        return 0;
+    }
+    function fetchLatestVer(btn) {
+        fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+            var v = j && j.version;
+            var lx = document.getElementById('yzLatestVer');
+            if (lx) lx.textContent = v || '未知';
+            var cur = (window.__YZ_NATIVE__ || {}).local || '';
+            if (btn && v && cur && cmpVer(v, cur) > 0) { btn.textContent = '发现新版 ' + v + ' · 点击更新'; btn.classList.add('hasnew'); }
+        }).catch(function () { var e = document.getElementById('yzLatestVer'); if (e) e.textContent = '获取失败'; });
+    }
+    function doUpdate(btn) {
+        var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.yzBridge;
+        if (!mh) { T.toast('当前环境无原生桥：请安装新版 ipa 壳后使用手动更新', 'err'); return; }
+        btn.textContent = '更新中…'; btn.classList.add('disabled');
+        window.__yzNativeUpdateResult = function (res) {
+            if (res && res.updated) { T.toast('已更新到 ' + res.local + '，重载中…', 'ok'); /* 原生随后自动重载 */ }
+            else { T.toast('已是最新 ' + ((res && res.local) || '')); btn.textContent = '检查并更新'; btn.classList.remove('disabled'); fetchLatestVer(btn); }
+        };
+        mh.postMessage({ action: 'checkUpdate' });
     }
 
     /* ---------- 启动 ---------- */

@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
     private var webView: WKWebView!
     private var server: LocalHTTPServer?
@@ -21,6 +21,8 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()
         cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
+        /* 网页 → 原生 桥：手动检查更新 / 读取版本 */
+        cfg.userContentController.add(self, name: "yzBridge")
 
         let wv = WKWebView(frame: view.bounds, configuration: cfg)
         wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -56,7 +58,6 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
             self.serverPort = port
             DispatchQueue.main.async {
                 self.loadPage()
-                self.checkWebUpdate()
             }
             } onFailure: { [weak self] in
                 guard let self = self else { return }
@@ -65,15 +66,42 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
         }
     }
 
-    /// 后台检查网页资源更新，有新版就重新加载一次
-    private func checkWebUpdate() {
-        DispatchQueue.global(qos: .utility).async {
+    /// 手动更新：由网页「我的」页按钮经 yzBridge 触发（不再启动自动更新）
+    private func manualUpdate() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             WebUpdater.shared.checkForUpdate { updated in
-                guard updated else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                    self?.loadPage()
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    let local = WebUpdater.shared.localVersion
+                    self.js("window.__yzNativeUpdateResult && window.__yzNativeUpdateResult({updated:\(updated ? "true" : "false"),local:'\(local)'});")
+                    if updated {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                            self?.loadPage()
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    private func js(_ code: String) {
+        webView?.evaluateJavaScript(code, completionHandler: nil)
+    }
+
+    // MARK: - WKScriptMessageHandler（网页桥）
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "yzBridge", let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+        switch action {
+        case "getVersion":
+            let local = WebUpdater.shared.localVersion
+            let bundle = WebUpdater.shared.bundleVersion
+            js("window.__yzNativeVersion && window.__yzNativeVersion({local:'\(local)',bundle:'\(bundle)'});")
+        case "checkUpdate":
+            manualUpdate()
+        default:
+            break
         }
     }
 
@@ -100,6 +128,9 @@ final class RootViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript("document.body.style.backgroundColor='#000000';") { _, _ in }
+        let local = WebUpdater.shared.localVersion
+        let bundle = WebUpdater.shared.bundleVersion
+        webView.evaluateJavaScript("window.__YZ_NATIVE__={local:'\(local)',bundle:'\(bundle)',bridge:true};", completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
