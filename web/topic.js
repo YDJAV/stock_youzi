@@ -381,7 +381,7 @@
 
     /* ---------- 渲染 ---------- */
     var state = {
-        mode: 'money',
+        mode: 'ladder',
         loading: false,
         date: '',
         money: [],
@@ -404,8 +404,7 @@
 
         var bar = el('div', 'tp-bar');
         var modes = [
-            ['money', '资金主攻'], ['limit', '涨停题材'],
-            ['rotation', '轮动'], ['hot', '人气']
+            ['ladder', '连板天梯'], ['rotation', '轮动'], ['hot', '人气']
         ];
         modes.forEach(function (m) {
             var b = el('button', 'tp-seg-btn', m[1]);
@@ -416,10 +415,11 @@
 
         var refresh = el('button', 'tp-refresh', '刷新');
         refresh.onclick = function () {
-            if (state.mode === 'rotation' || state.mode === 'hot') {
+            if (state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') {
                 var extra = root.querySelector('#tpExtra');
                 if (state.mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, true);
                 else if (state.mode === 'hot' && window.__renderHot) window.__renderHot(extra, true);
+                else if (state.mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, true);
             } else {
                 load(root, true);
             }
@@ -464,7 +464,7 @@
         var sum = root.querySelector('#tpSummary');
         var list = root.querySelector('#tpList');
         var foot = root.querySelector('#tpFoot');
-        if (mode === 'rotation' || mode === 'hot') {
+        if (mode === 'rotation' || mode === 'hot' || mode === 'ladder') {
             if (sum) sum.style.display = 'none';
             if (list) list.style.display = 'none';
             if (foot) foot.style.display = 'none';
@@ -472,6 +472,7 @@
                 extra.style.display = 'block';
                 if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, false);
                 else if (mode === 'hot' && window.__renderHot) window.__renderHot(extra, false);
+                else if (mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, false);
                 else extra.innerHTML = '<div class="tp-hint err">模块未加载</div>';
             }
         } else {
@@ -815,7 +816,8 @@
     window.__renderTopicPage = function (container) {
         if (!container) return;
         renderShell(container);
-        load(container, false);
+        if (state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') switchMode(container, state.mode);
+        else load(container, false);
     };
 
     /* ---------- 页内提示 / 确认（WKWebView 不弹原生 alert/confirm，必须自绘） ---------- */
@@ -850,8 +852,38 @@
     }
 
     /* 供其他模块复用 */
+    /* 东财系接口多数不给 CORS 头，浏览器 fetch 会被拦；一律走 JSONP（cb 回调） */
+    function jsonp(url, ms) {
+        ms = ms || 12000;
+        return new Promise(function (resolve, reject) {
+            if (typeof window.jsonpEM === 'function') {
+                window.jsonpEM(url, function (data, err) {
+                    if (err || !data) reject(new Error(err && err.message === 'timeout' ? '请求超时' : '接口无响应'));
+                    else resolve(data);
+                }, ms);
+                return;
+            }
+            var cbName = '__yzjp_' + Math.random().toString(36).slice(2, 10);
+            var s = document.createElement('script');
+            var done = false;
+            var timer = setTimeout(function () { finish(new Error('请求超时')); }, ms);
+            function finish(err, data) {
+                if (done) return; done = true;
+                clearTimeout(timer);
+                try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+                if (s.parentNode) s.parentNode.removeChild(s);
+                if (err) reject(err); else resolve(data);
+            }
+            window[cbName] = function (data) { finish(null, data); };
+            s.onerror = function () { finish(new Error('接口无响应')); };
+            s.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'cb=' + cbName;
+            document.head.appendChild(s);
+        });
+    }
+
     window.__YZ_TOPIC__ = {
         toast: toast,
+        jsonp: jsonp,
         confirm: confirmBox,
         strengthScore: strengthScore,
         strengthTag: strengthTag,

@@ -127,23 +127,51 @@
         };
     }
 
-    function fetchKline(code) {
+    /* K线：同花顺官方日线优先（东财 push2his 常不可达），失败回退东财 JSONP */
+    function emKline(code) {
         var url = API_KLINE + '?secid=' + secid(code) + '&klt=101&fqt=1&lmt=300&end=20500101' +
             '&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&_=' + Date.now();
-        return T.fetchJSON(url, 12000, 2).then(function (j) {
+        return T.jsonp(url, 12000).then(function (j) {
             var d = j && j.data;
             if (!d || !d.klines || !d.klines.length) throw new Error('K线为空');
             return { name: d.name, bars: d.klines.map(function (l) { var a = l.split(','); return { date: a[0], o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] }; }) };
         });
     }
+    function fetchKline(code) {
+        var THS = window.__YZ_THS__;
+        if (THS && THS.has()) {
+            var end = Date.now(), start = end - 800 * 86400000;
+            return THS.get('/api/a-share/prices/historical?thscode=' + THS.toThs(code) +
+                '&interval=1d&adjust=forward&start=' + start + '&end=' + end, 15000)
+                .then(function (d) {
+                    var bars = (d.item || []).map(function (x) {
+                        return { date: THS.msToDate(x.date_ms), o: Number(x.open_price), c: Number(x.close_price),
+                                 h: Number(x.high_price), l: Number(x.low_price), v: Number(x.volume) };
+                    });
+                    if (!bars.length) throw new Error('官方K线为空');
+                    return { name: '', bars: bars };
+                }).catch(function () { return emKline(code); });
+        }
+        return emKline(code);
+    }
+    function parseQuote(j) {
+        var d = j && j.data && j.data.diff;
+        var arr = d ? (Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; })) : [];
+        var x = arr[0] || {};
+        return { name: x.f14, price: x.f2, pct: x.f3, turn: x.f8 };
+    }
+    /* 现价：东财 push2 不给 CORS 头，必须 JSONP；失败再用同花顺快照 */
     function fetchQuote(code) {
-        return T.fetchJSON(API_ULIST + '?secids=' + secid(code) + '&fields=f12,f14,f2,f3,f8&fltt=2&invt=2', 9000, 2)
-            .then(function (j) {
-                var d = j && j.data && j.data.diff;
-                var arr = d ? (Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; })) : [];
-                var x = arr[0] || {};
-                return { name: x.f14, price: x.f2, pct: x.f3, turn: x.f8 };
-            }).catch(function () { return {}; });
+        return T.jsonp(API_ULIST + '?secids=' + secid(code) + '&fields=f12,f14,f2,f3,f8&fltt=2&invt=2', 9000)
+            .then(parseQuote)
+            .catch(function () {
+                var THS = window.__YZ_THS__;
+                if (!THS || !THS.has()) return {};
+                return THS.snapshots([code]).then(function (m) {
+                    var x = m[code];
+                    return x ? { name: '', price: x.price, pct: x.pct, turn: 0 } : {};
+                }).catch(function () { return {}; });
+            });
     }
     function fetchFinance(code) {
         var url = API_FIN + '?reportName=RPT_LICO_FN_CPD&columns=ALL&filter=' +
@@ -497,12 +525,21 @@
         ui.loading = true; render(root);
         var code = s.code;
         Promise.all([
-            fetchKline(code),
-            fetchQuote(code),
-            fetchFinance(code),
-            (window.__YZ_HOT__ ? window.__YZ_HOT__.ensureLoaded() : Promise.resolve([]))
+            fetchKline(code).catch(function (e) { return { err: e }; }),
+            fetchQuote(code).catch(function () { return {}; }),
+            fetchFinance(code).catch(function () { return null; }),
+            (window.__YZ_HOT__ ? window.__YZ_HOT__.ensureLoaded().catch(function () { return []; }) : Promise.resolve([]))
         ]).then(function (res) {
             var kl = res[0], quote = res[1], fin = res[2];
+            if (!kl || kl.err || !kl.bars || !kl.bars.length) {
+                ui.loading = false;
+                var THS = window.__YZ_THS__;
+                T.toast((THS && THS.has())
+                    ? '刷新失败：同花顺与东财的日线都没取到，检查网络后重试'
+                    : '刷新失败：东财日线不可达。到「我的」填同花顺 Key 后可用官方日线', 'err');
+                render(root);
+                return;
+            }
             var hotRank = window.__YZ_HOT__ ? window.__YZ_HOT__.rankOf(code) : null;
             var hotTotal = window.__YZ_HOT__ ? window.__YZ_HOT__.total() : 0;
             var auto = computeAuto(kl.bars, quote, hotRank, hotTotal, fin);
@@ -517,6 +554,7 @@
             s.checks.indicator.ref = auto.indicator.ref;
             if (kl.name) s.name = kl.name;
             if (quote.price != null) { s.price = quote.price; s.pct = quote.pct; }
+            else T.toast('已刷新，但现价没取到（行情接口无响应）', 'err');
             save();
             ui.loading = false; render(root);
         }).catch(function (e) {
@@ -534,16 +572,27 @@
         var codes = Object.keys(db.stocks).filter(function (k) { return db.stocks[k].tier !== 'watch'; });
         if (codes.length) {
             var secids = codes.map(function (c) { return secid(c); }).join(',');
-            T.fetchJSON(API_ULIST + '?secids=' + secids + '&fields=f12,f2,f3&fltt=2&invt=2', 9000).then(function (j) {
+            T.jsonp(API_ULIST + '?secids=' + secids + '&fields=f12,f2,f3&fltt=2&invt=2', 9000).then(function (j) {
                 var d = j && j.data && j.data.diff;
-                if (!d) return;
+                if (!d) throw new Error('no data');
                 var arr = Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; });
                 var changed = false;
                 arr.forEach(function (x) {
                     if (x && x.f12 && db.stocks[x.f12]) { db.stocks[x.f12].price = x.f2; db.stocks[x.f12].pct = x.f3; changed = true; }
                 });
                 if (changed) { save(); if (ui.view === 'list') render(container); }
-            }).catch(function () {});
+            }).catch(function () {
+                var THS = window.__YZ_THS__;
+                if (!THS || !THS.has()) return;
+                THS.snapshots(codes).then(function (m) {
+                    var changed = false;
+                    codes.forEach(function (c) {
+                        var x = m[c];
+                        if (x && db.stocks[c]) { db.stocks[c].price = x.price; db.stocks[c].pct = x.pct; changed = true; }
+                    });
+                    if (changed) { save(); if (ui.view === 'list') render(container); }
+                }).catch(function () {});
+            });
         }
     };
 

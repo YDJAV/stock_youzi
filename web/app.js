@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.7.2';
+    var WEB_VERSION = '1.8.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -58,8 +58,8 @@
     /* 龙虎榜数据源切换：官方榜 / 经典版（开盘啦） */
     function lhbSrc() {
         var v = T.readJSON('yz_lhb_src', '');
-        if (!v) return (window.__YZ_THS__ && window.__YZ_THS__.has()) ? 'pro' : 'classic';
-        return v;
+        /* 默认经典版：官方榜需要 Key 且依赖同花顺接口，避免一进来就空白 */
+        return v || 'classic';
     }
     function ensureLhbBar() {
         var bar = document.getElementById('lhbSrcBar');
@@ -266,6 +266,92 @@
         secK.appendChild(kTools);
         secK.appendChild(el('div', 'mine-ver-note', 'Key 只存在这台手机的本地存储里，不会上传、也不会写进安装包；导出备份时不包含 Key。'));
         scroll.appendChild(secK);
+
+        /* 数据源自检：把每项接口的真实结果/错误显示出来，便于定位手机侧问题 */
+        var secD = el('div', 'mine-sec');
+        secD.appendChild(el('div', 'mine-sec-t', '数据源自检'));
+        secD.appendChild(el('div', 'mine-ver-note', '逐项实测本机到各数据源的连通性，失败会显示真实原因（HTTP码/超时/被拦）。'));
+        var dTools = el('div', 'mine-tools');
+        var dRun = el('div', 'mine-btn', '开始自检');
+        dTools.appendChild(dRun);
+        secD.appendChild(dTools);
+        var dBox = el('div', 'diag-box');
+        dBox.style.display = 'none';
+        secD.appendChild(dBox);
+        scroll.appendChild(secD);
+
+        function diagRow(name) {
+            var r = el('div', 'diag-row');
+            r.innerHTML = '<span class="diag-nm">' + name + '</span><span class="diag-st wait">…</span><span class="diag-ms">等待</span>';
+            dBox.appendChild(r);
+            return {
+                ok: function (msg) { r.querySelector('.diag-st').className = 'diag-st ok'; r.querySelector('.diag-st').textContent = '正常'; r.querySelector('.diag-ms').textContent = msg; },
+                bad: function (msg) { r.querySelector('.diag-st').className = 'diag-st bad'; r.querySelector('.diag-st').textContent = '失败'; r.querySelector('.diag-ms').textContent = msg; }
+            };
+        }
+        function timed(promise, row, fmt) {
+            var t0 = Date.now();
+            return promise.then(function (d) {
+                row.ok((Date.now() - t0) + 'ms · ' + fmt(d));
+            }).catch(function (e) {
+                row.bad((Date.now() - t0) + 'ms · ' + ((e && e.message) || String(e)));
+            });
+        }
+        dRun.onclick = function () {
+            dBox.innerHTML = ''; dBox.style.display = 'block';
+            dRun.textContent = '自检中…';
+            var THS = window.__YZ_THS__;
+            var rMod = diagRow('网页模块');
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderLhbPro': '龙虎榜', '__renderPool': '股票池', '__showKline': 'K线' };
+            var miss = [];
+            Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
+            if (miss.length) rMod.bad('缺少：' + miss.join('/') + '（请完全退出App重开）');
+            else rMod.ok('全部就位 · 网页版本 ' + WEB_VERSION);
+
+            var rKey = diagRow('同花顺Key');
+            if (THS && THS.has()) rKey.ok('已配置（' + THS.key().slice(0, 9) + '…）');
+            else rKey.bad('未配置，官方数据全部不可用');
+
+            var chain = Promise.resolve();
+            function step(name, fn, fmt) {
+                chain = chain.then(function () {
+                    var row = diagRow(name);
+                    return timed(fn(), row, fmt);
+                });
+            }
+            if (THS && THS.has()) {
+                step('官方龙虎榜', function () { return THS.get('/api/a-share/special-data/dragon-tiger-list?board_type=all', 20000, 0); },
+                    function (d) { return ((d && d.stock_items) || []).length + ' 只 · ' + ((d && d.trade_date) || ''); });
+                step('官方热榜', function () { return THS.get('/api/a-share/special-data/hot-stock-list?period=day&limit=5', 15000, 0); },
+                    function (d) { return ((d && d.item) || []).length + ' 条'; });
+                step('官方连板统计', function () { return THS.get('/api/a-share/special-data/limit-up-statistics', 15000, 0); },
+                    function (d) { return '涨停 ' + ((d && d.limit_up_stock_count) || 0) + ' 只'; });
+                step('官方个股日线', function () {
+                    var end = Date.now();
+                    return THS.get('/api/a-share/prices/historical?thscode=002101.SZ&interval=1d&adjust=forward&start=' + (end - 40 * 86400000) + '&end=' + end, 15000, 0);
+                }, function (d) { return ((d && d.item) || []).length + ' 根'; });
+                step('官方指数日线', function () {
+                    var end = Date.now();
+                    return THS.get('/api/a-share-index/prices/historical?thscode=885517.TI&interval=1d&start=' + (end - 40 * 86400000) + '&end=' + end, 15000, 0);
+                }, function (d) { return ((d && d.item) || []).length + ' 根'; });
+            }
+            step('东财涨停池', function () {
+                var d = new Date(), k = d.getFullYear() + T.pad(d.getMonth() + 1) + T.pad(d.getDate());
+                return T.jsonp('https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=5&sort=fbt%3Aasc&date=' + k, 12000);
+            }, function (j) { return '总数 ' + ((j && j.data && j.data.tc) || 0) + '（' + ((j && j.data && j.data.qdate) || '') + '）'; });
+            step('东财批量行情', function () {
+                return T.jsonp('https://push2.eastmoney.com/api/qt/ulist.np/get?secids=0.002101&fields=f12,f14,f2,f3&fltt=2&invt=2', 12000);
+            }, function (j) { var a = j && j.data && j.data.diff; return (a && a[0] ? a[0].f14 + ' ' + a[0].f2 : '无数据'); });
+            step('东财K线', function () {
+                return T.jsonp('https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=0.002101&klt=101&fqt=1&lmt=5&end=20500101&fields1=f1,f2&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61', 12000);
+            }, function (j) { return ((j && j.data && j.data.klines) || []).length + ' 根'; });
+            step('更新服务器', function () {
+                return fetch('https://raw.githubusercontent.com/YDJAV/stock_youzi/main/web-version.json?t=' + Date.now(), { cache: 'no-store' })
+                    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+            }, function (j) { return '线上版本 ' + (j && j.version) + '（本机 ' + WEB_VERSION + '）'; });
+
+            chain.then(function () { dRun.textContent = '重新自检'; T.toast('自检完成'); });
+        };
 
         /* 版本信息（仅显示，更新仍为启动自动） */
         var secV = el('div', 'mine-sec');

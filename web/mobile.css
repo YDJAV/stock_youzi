@@ -886,3 +886,47 @@ th { font-size: 12.5px !important; }
 .lhbpro-crow .bar i.up { background: #ef5350; }
 .lhbpro-crow .bar i.down { background: #26a69a; }
 .lhbpro-crow .val { flex: 0 0 auto; min-width: 72px; text-align: right; font-size: 12.5px; font-weight: bold; }
+
+/* ===== 连板天梯 ===== */
+.lad-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.lad-date { font-size: 12px; color: #9e9e9e; }
+.lad-date b { color: #ffd54f; font-weight: 600; }
+.lad-src { font-size: 10.5px; color: #6a6a6a; margin-left: auto; }
+.lad-sum { display: flex; gap: 6px; margin-bottom: 8px; }
+.lad-cell { flex: 1 1 0; background: #0a0a0a; border: 1px solid #1c1c1c; border-radius: 8px; padding: 7px 4px; text-align: center; }
+.lad-cell b { display: block; font-size: 15px; color: #ffd740; }
+.lad-cell span { display: block; font-size: 10.5px; color: #8a8a8a; margin-top: 2px; }
+.lad-note { font-size: 10.5px; color: #6a6a6a; margin-bottom: 8px; }
+.lad-gh { display: flex; align-items: center; gap: 8px; padding: 8px 2px 6px; border-bottom: 1px solid #1a1a1a; margin-top: 4px; }
+.lad-lv { font-size: 14px; font-weight: bold; color: #ff7043; }
+.lad-cnt { font-size: 11.5px; color: #9e9e9e; }
+.lad-pr { font-size: 11px; color: #d4b45a; background: #17130a; border: 1px solid #3a2f0c; border-radius: 9px; padding: 1px 8px; }
+.lad-toggle { margin-left: auto; font-size: 11.5px; color: #ffd54f; }
+.lad-peek { font-size: 11.5px; color: #7a7a7a; padding: 7px 2px 4px; line-height: 1.6; }
+.lad-card { position: relative; background: #0a0a0a; border: 1px solid #1c1c1c; border-radius: 8px; padding: 9px 10px; margin-top: 7px; }
+.lad-r1 { display: flex; align-items: center; gap: 7px; }
+.lad-nm { font-size: 14.5px; color: #f0f0f0; font-weight: 600; }
+.lad-cd { font-size: 11px; color: #7a7a7a; }
+.lad-badge { font-size: 10.5px; color: #ff8a65; background: #1d1109; border: 1px solid #4a2a12; border-radius: 9px; padding: 1px 7px; }
+.lad-pct { font-size: 13px; font-weight: bold; margin-left: auto; margin-right: 46px; }
+.lad-r2 { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: #9e9e9e; margin-top: 6px; }
+.lad-r2 b { color: #e0e0e0; font-weight: 600; }
+.lad-r3 { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #8a8a8a; margin-top: 5px; }
+.lad-ind { color: #d4b45a; }
+.lad-tj { color: #9e9e9e; }
+.lad-amt { margin-left: auto; }
+.lad-add { position: absolute; right: 8px; top: 8px; font-size: 11px; color: #ffd54f; background: #241c07; border: 1px solid #6b5416; border-radius: 6px; padding: 3px 8px; }
+.lad-foot { font-size: 10.5px; color: #6a6a6a; padding: 10px 2px 4px; text-align: center; }
+
+/* ===== 数据源自检 ===== */
+.diag-box { background: #0a0a0a; border: 1px solid #1c1c1c; border-radius: 8px; padding: 9px 10px; margin-top: 8px; }
+.diag-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #151515; font-size: 12px; }
+.diag-row:last-child { border-bottom: none; }
+.diag-nm { flex: 0 0 84px; color: #e0e0e0; }
+.diag-st { flex: 0 0 42px; font-weight: 600; }
+.diag-st.ok { color: #26a69a; }
+.diag-st.bad { color: #ef5350; }
+.diag-st.wait { color: #8a8a8a; }
+.diag-ms { flex: 1 1 auto; color: #8a8a8a; font-size: 11px; line-height: 1.5; word-break: break-all; }
+.rot-kbtn { font-size: 11.5px; color: #ffd54f; background: #241c07; border: 1px solid #6b5416; border-radius: 12px; padding: 3px 9px; margin-left: auto; }
+.rot-card-h .rot-pin { margin-left: 6px; }

@@ -34,7 +34,8 @@
         code: '', name: '', period: PERIODS[5],
         bars: [], mas: {}, show: {},
         end: 0, count: 60,
-        cross: -1, loading: false, err: ''
+        cross: -1, loading: false, err: '',
+        idx: null, src: ''      /* idx: {thscode, bk, kind} 概念/行业指数模式 */
     };
     MA_DEFS.forEach(function (m) { S.show[m.n] = true; });
 
@@ -100,12 +101,11 @@
     /* 日/周/月/年K 主源＝同花顺官方日线（周/月/年由日线本地聚合）；分钟级与兜底＝东财 */
     var thsDaily = {};   /* code -> 日线 bars（本次运行内缓存） */
 
-    function thsFetchDaily(code) {
-        if (thsDaily[code] && thsDaily[code].length) return Promise.resolve(thsDaily[code]);
+    function thsFetchDaily(cacheKey, path, days) {
+        if (thsDaily[cacheKey] && thsDaily[cacheKey].length) return Promise.resolve(thsDaily[cacheKey]);
         var THS = window.__YZ_THS__;
-        var end = Date.now(), start = end - 3650 * 86400000;   /* 接口上限 10 年 */
-        return THS.get('/api/a-share/prices/historical?thscode=' + THS.toThs(code) +
-            '&interval=1d&adjust=forward&start=' + start + '&end=' + end, 20000).then(function (d) {
+        var end = Date.now(), start = end - days * 86400000;
+        return THS.get(path + '&start=' + start + '&end=' + end, 20000).then(function (d) {
             var bars = [], prev = null;
             (d.item || []).forEach(function (x) {
                 var c = Number(x.close_price);
@@ -118,7 +118,7 @@
                 prev = c;
             });
             if (!bars.length) throw new Error('官方K线为空');
-            thsDaily[code] = bars;
+            thsDaily[cacheKey] = bars;
             return bars;
         });
     }
@@ -178,7 +178,17 @@
         renderMsg();
         var THS = window.__YZ_THS__;
         if (THS && THS.has() && p.klt >= 101) {
-            thsFetchDaily(S.code).then(function (daily) {
+            var path, days, ck;
+            if (S.idx) {
+                ck = S.idx.thscode;
+                path = '/api/a-share-index/prices/historical?thscode=' + encodeURIComponent(S.idx.thscode) + '&interval=1d';
+                days = 1825;                       /* 指数接口上限近 5 年 */
+            } else {
+                ck = S.code;
+                path = '/api/a-share/prices/historical?thscode=' + THS.toThs(S.code) + '&interval=1d&adjust=forward';
+                days = 3650;                       /* 个股接口上限近 10 年 */
+            }
+            thsFetchDaily(ck, path, days).then(function (daily) {
                 if (seq !== fetchSeq) return;
                 S.loading = false; S.src = '同花顺';
                 applyBars(aggregate(daily, p.klt), p);
@@ -192,19 +202,27 @@
         fetchEm(cb, attempt, seq);
     }
 
+    /* 东财K线：走 JSONP（push2his 不给 CORS 头，fetch 会被浏览器拦） */
     function fetchEm(cb, attempt, seq) {
         var p = S.period;
+        var sid = S.idx ? (S.idx.bk ? '90.' + S.idx.bk : '') : secid(S.code);
+        if (!sid) {
+            S.loading = false;
+            S.err = S.idx ? '该题材没有对应的东财板块代码，取指数K线需要同花顺 Key（「我的」→ 数据源）。'
+                          : '标的代码有误';
+            S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart(); renderMsg();
+            if (cb) cb(false);
+            return;
+        }
         var url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get' +
-            '?secid=' + secid(S.code) + '&klt=' + p.klt + '&fqt=1&lmt=' + p.lmt +
+            '?secid=' + sid + '&klt=' + p.klt + '&fqt=1&lmt=' + p.lmt +
             '&end=20500101&fields1=f1,f2,f3,f4,f5,f6' +
             '&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61&_=' + Date.now();
-        if (fetchCtl) { try { fetchCtl.abort(); } catch (e) {} }
-        var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        fetchCtl = ctl;
-        var to = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, 8000);
         S.loading = true; renderMsg();
-        fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.json(); }).then(function (j) {
-            clearTimeout(to);
+        var T = window.__YZ_TOPIC__;
+        var req = (T && T.jsonp) ? T.jsonp(url, 9000)
+            : fetch(url).then(function (r) { return r.json(); });
+        req.then(function (j) {
             if (seq !== fetchSeq) return;
             S.loading = false;
             var d = j && j.data;
@@ -213,7 +231,7 @@
                 S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart();
                 renderMsg(); if (cb) cb(false); return;
             }
-            S.name = d.name || S.name || S.code;
+            S.name = S.name || d.name || S.code;
             S.src = '东财';
             applyBars(d.klines.map(function (line) {
                 var a = line.split(',');
@@ -224,20 +242,20 @@
             }), p);
             if (cb) cb(true);
         }).catch(function (e) {
-            clearTimeout(to);
             if (seq !== fetchSeq) return;
             if (attempt < 1) { fetchEm(cb, attempt + 1, seq); return; }
             S.loading = false;
             var THS = window.__YZ_THS__;
+            var hasKey = THS && THS.has();
             if (p.klt < 101) {
-                S.err = '分钟级数据来自东财，当前不可达（超时/限流）。日K/周K/月K/年K 走同花顺官方，可先切过去看。';
-            } else if (!THS || !THS.has()) {
+                S.err = '分钟级只有东财一个源，当前不可达（超时/被拦）。' + (S.idx ? '指数可先看日K/周K/月K。' : '日K及以上走同花顺官方，可先切过去看。');
+            } else if (!hasKey) {
                 S.err = 'K线加载失败：东财不可达。到「我的」→ 数据源填入同花顺 Key，日K及以上即可用官方数据。';
             } else {
-                S.err = 'K线加载失败：' + (e && e.name === 'AbortError' ? '请求超时' : (e && e.message ? e.message : '网络错误'));
+                S.err = 'K线加载失败：' + (e && e.message ? e.message : '网络错误');
             }
+            S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart();
             renderMsg(); if (cb) cb(false);
-            S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart();   /* 失败时不留上一周期的图，避免误读 */
         });
     }
 
@@ -323,7 +341,7 @@
         overlay.querySelector('.kl-name').textContent = S.name;
         overlay.querySelector('.kl-code').textContent = S.code + ' · ' + S.period.label + (S.src ? ' · ' + S.src : '');
         var fs = overlay.querySelector('.kl-src');
-        if (fs) fs.textContent = '前复权' + (S.src ? ' · ' + S.src : '');
+        if (fs) fs.textContent = (S.idx ? '指数' : '前复权') + (S.src ? ' · ' + S.src : '');
         if (last) {
             var col = last.pct >= 0 ? UP : DOWN;
             var p = overlay.querySelector('.kl-p');
@@ -626,17 +644,35 @@
     }
 
     /* ---------- 开关 ---------- */
-    function open(code, name) {
-        code = String(code || '').replace(/\D/g, '');
-        if (code.length !== 6) return;
+    function markPeriods() {
+        if (!overlay) return;
+        var all = overlay.querySelectorAll('.kl-pb');
+        for (var i = 0; i < all.length; i++) {
+            all[i].classList.toggle('on', all[i].getAttribute('data-key') === S.period.key);
+        }
+    }
+    /* open(code, name)                         个股
+       open(code, name, {thscode, bk, kind})    概念/行业指数 */
+    function open(code, name, opts) {
+        opts = opts || {};
+        var isIdx = !!(opts.thscode || opts.bk);
+        if (!isIdx) {
+            code = String(code || '').replace(/\D/g, '');
+            if (code.length !== 6) return;
+        }
         if (!overlay) buildOverlay();
         overlay.style.display = 'flex';
-        S.code = code;
-        S.name = name || '';
-        overlay.querySelector('.kl-name').textContent = S.name || code;
-        overlay.querySelector('.kl-code').textContent = code + ' · ' + S.period.label;
+        S.idx = isIdx ? { thscode: opts.thscode || '', bk: opts.bk || '', kind: opts.kind || '' } : null;
+        S.code = isIdx ? (opts.thscode || opts.bk) : code;
+        S.name = name || S.code;
+        if (isIdx) S.period = PERIODS[5];        /* 指数默认日K */
+        S.bars = []; S.mas = {}; S.err = ''; S.src = '';
+        markPeriods();
+        overlay.querySelector('.kl-name').textContent = S.name || S.code;
+        overlay.querySelector('.kl-code').textContent = S.code + ' · ' + S.period.label + (isIdx ? ' · 指数' : '');
         overlay.querySelector('.kl-p').textContent = '';
         overlay.querySelector('.kl-pc').textContent = '';
+        clearChart();
         resize();
         fetchKline();
         try { document.body.style.overflow = 'hidden'; } catch (e) {}

@@ -552,6 +552,29 @@
         setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
     }
 
+    /* 概念/行业指数K线：同花顺指数为主，东财板块兜底（两边代码互相补齐） */
+    function openIndexKline(t) {
+        if (!window.__showKline) { T.toast('K线模块未加载', 'err'); return; }
+        var opts = { kind: t.kind };
+        if (t.src === 'ths') opts.thscode = t.code; else opts.bk = t.code;
+        var jobs = [];
+        if (!opts.bk) {
+            jobs.push(T.loadConceptMeta().then(function (m) {
+                opts.bk = (m && m.rev && m.rev[t.name]) || '';
+            }).catch(function () {}));
+        }
+        var THS = window.__YZ_THS__;
+        if (!opts.thscode && THS && THS.has()) {
+            jobs.push(THS.boards(false).then(function (list) {
+                var hit = null;
+                list.forEach(function (b) { if (b.name === t.name) hit = b; });
+                if (!hit) list.forEach(function (b) { if (!hit && (b.name.indexOf(t.name) >= 0 || t.name.indexOf(b.name) >= 0)) hit = b; });
+                if (hit) opts.thscode = hit.code;
+            }).catch(function () {}));
+        }
+        Promise.all(jobs).then(function () { window.__showKline(t.code, t.name, opts); });
+    }
+
     function renderDetail(detail, t, root) {
         detail.innerHTML = '';
         var card = el('div', 'rot-card');
@@ -567,6 +590,9 @@
             ((back || t.state === '轮动窗口') ? '<div class="rot-card-r rot-confirm">回流确认：' + chip(yang, '阳线') + chip(ztUp, '涨停回升') + chip(netPos, '净额转正') + '</div>' : '') +
             '<div class="rot-note">' + explain(t) + '</div>' +
             (t.src === 'ths' ? '<div class="rot-src-note">板块K线来自同花顺官方（' + t.code + '）；涨停/龙虎统计按东财概念名匹配，名称不同则为 0，以K线节奏为准。</div>' : '');
+        var kbtn = el('span', 'rot-kbtn', '看K线');
+        kbtn.onclick = function (ev) { ev.stopPropagation(); openIndexKline(t); };
+        card.querySelector('.rot-card-h').appendChild(kbtn);
         card.querySelector('.rot-pin').onclick = function () {
             if (t.tracked) {
                 removeTrack(t.code, t.name).then(function (ok) {
