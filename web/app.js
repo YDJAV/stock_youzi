@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.9.0';
+    var WEB_VERSION = '1.10.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -335,10 +335,12 @@
                     return THS.get('/api/a-share-index/prices/historical?thscode=885517.TI&interval=1d&start=' + (end - 40 * 86400000) + '&end=' + end, 15000, 0);
                 }, function (d) { return ((d && d.item) || []).length + ' 根'; });
             }
-            step('东财涨停池', function () {
-                var d = new Date(), k = d.getFullYear() + T.pad(d.getMonth() + 1) + T.pad(d.getDate());
-                return T.jsonp('https://push2ex.eastmoney.com/getTopicZTPool?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=5&sort=fbt%3Aasc&date=' + k, 12000);
-            }, function (j) { return '总数 ' + ((j && j.data && j.data.tc) || 0) + '（' + ((j && j.data && j.data.qdate) || '') + '）'; });
+            step('官方连板天梯', function () {
+                return THS.get('/api/a-share/special-data/limit-up-ladder', 20000);
+            }, function (d) {
+                var w = (d && d.window) || {};
+                return ((w.date_list || []).length) + ' 个交易日 · 最新 ' + ((w.date_list || [])[0] || '—');
+            });
             step('东财批量行情', function () {
                 return T.jsonp('https://push2.eastmoney.com/api/qt/ulist.np/get?secids=0.002101&fields=f12,f14,f2,f3&fltt=2&invt=2', 12000);
             }, function (j) { var a = j && j.data && j.data.diff; return (a && a[0] ? a[0].f14 + ' ' + a[0].f2 : '无数据'); });

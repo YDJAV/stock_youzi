@@ -941,3 +941,65 @@ th { font-size: 12.5px !important; }
 .pool-risk-i { margin-top: 5px; font-size: 11.5px; color: #bdbdbd; }
 .pool-risk-i.hard { color: #ff8a80; }
 .pool-risk-n { margin-top: 6px; font-size: 10.5px; color: #6a6a6a; }
+
+/* ===== 连板天梯 v2（官方源） ===== */
+.lad2-trend { background: #0b0b0b; border: 1px solid #1c1c1c; border-radius: 10px; padding: 8px 8px 5px; margin: 8px 0; }
+.lad2-trend-t { font-size: 10.5px; color: #7a7a7a; margin-bottom: 4px; }
+.lad2-bars { display: flex; align-items: flex-end; gap: 2px; height: 62px; }
+.lad2-barcol { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; border-radius: 3px; cursor: pointer; }
+.lad2-barcol.on { background: rgba(255, 213, 79, .14); }
+.lad2-barnum { font-size: 9px; color: #9e9e9e; line-height: 1.2; }
+.lad2-bar { width: 70%; max-width: 11px; min-height: 3px; border-radius: 2px 2px 0 0; background: #333; }
+.lad2-axis { display: flex; justify-content: space-between; font-size: 9.5px; color: #6a6a6a; margin-top: 3px; }
+.lad2-bar.lv7, .lad2-badge.lv7, .lad2-chip.lv7, .lad2-mlv.lv7 { background: #7f1d1d; color: #fff; }
+.lad2-bar.lv6, .lad2-badge.lv6, .lad2-chip.lv6, .lad2-mlv.lv6 { background: #9a1f1f; color: #fff; }
+.lad2-bar.lv5, .lad2-badge.lv5, .lad2-chip.lv5, .lad2-mlv.lv5 { background: #c62828; color: #fff; }
+.lad2-bar.lv4, .lad2-badge.lv4, .lad2-chip.lv4, .lad2-mlv.lv4 { background: #e53935; color: #fff; }
+.lad2-bar.lv3, .lad2-badge.lv3, .lad2-chip.lv3, .lad2-mlv.lv3 { background: #ef6c00; color: #fff; }
+.lad2-bar.lv2, .lad2-badge.lv2, .lad2-chip.lv2, .lad2-mlv.lv2 { background: #f9a825; color: #1a1a1a; }
+.lad2-seg { display: flex; gap: 6px; margin: 8px 0 10px; }
+.lad2-segb { flex: 1; text-align: center; padding: 7px 0; font-size: 12.5px; border-radius: 8px; background: #121212; border: 1px solid #242424; color: #9e9e9e; }
+.lad2-segb.on { background: #1d1704; border-color: #ffd54f; color: #ffd54f; font-weight: 700; }
+.lad2-row { display: flex; gap: 7px; margin-bottom: 7px; align-items: stretch; }
+.lad2-badge { width: 54px; flex: 0 0 54px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 2px; }
+.lad2-badge b { font-size: 15px; font-weight: 800; line-height: 1.1; }
+.lad2-badge span { font-size: 10px; opacity: .85; }
+.lad2-badge i { font-size: 9px; font-style: normal; opacity: .8; margin-top: 2px; }
+.lad2-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; align-content: flex-start; }
+.lad2-chip { position: relative; border-radius: 8px; padding: 6px 20px 6px 9px; display: flex; flex-direction: column; min-width: 84px; }
+.lad2-nm { font-size: 13.5px; font-weight: 700; line-height: 1.25; }
+.lad2-bn { font-size: 9.5px; opacity: .9; }
+.lad2-pct { font-size: 11px; opacity: .92; line-height: 1.3; }
+.lad2-chip i { font-size: 9px; font-style: normal; opacity: .9; }
+.lad2-chip i.up { color: #b9f6ca; }
+.lad2-chip i.dn { color: #ffcdd2; }
+.lad2-chip.lv2 i.up { color: #1b5e20; }
+.lad2-chip.lv2 i.dn { color: #7f2b2b; }
+.lad2-add { position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 5px; background: rgba(0, 0, 0, .28); font-size: 12px; }
+.lad2-chip.lv2 .lad2-add { background: rgba(0, 0, 0, .14); }
+.lad2-first { font-size: 11px; color: #7a7a7a; padding: 7px 9px; background: #101010; border: 1px dashed #262626; border-radius: 8px; margin-top: 4px; }
+.lad2-mwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid #1c1c1c; border-radius: 8px; }
+.lad2-matrix { border-collapse: separate; border-spacing: 2px; font-size: 10.5px; }
+.lad2-matrix th { background: #131313; color: #9e9e9e; font-weight: 500; padding: 5px 4px; white-space: nowrap; font-size: 10px; }
+.lad2-matrix th.latest { color: #ffd54f; }
+.lad2-mh, .lad2-mlv { position: sticky; left: 0; z-index: 2; }
+.lad2-mh { background: #131313 !important; }
+.lad2-mlv { width: 40px; min-width: 40px; text-align: center; font-weight: 800; font-size: 11.5px; border-radius: 5px; }
+.lad2-mc { min-width: 72px; max-width: 92px; vertical-align: top; padding: 3px 4px; background: #0d0d0d; border-radius: 5px; }
+.lad2-mc.lv7 { background: rgba(127, 29, 29, .30); }
+.lad2-mc.lv6 { background: rgba(154, 31, 31, .28); }
+.lad2-mc.lv5 { background: rgba(198, 40, 40, .26); }
+.lad2-mc.lv4 { background: rgba(229, 57, 53, .24); }
+.lad2-mc.lv3 { background: rgba(239, 108, 0, .22); }
+.lad2-mc.lv2 { background: rgba(249, 168, 37, .18); }
+.lad2-mi { color: #ececec; line-height: 1.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lad2-mi i { font-style: normal; font-size: 8px; margin-right: 2px; }
+.lad2-mi i.up, .lad-foot i.up { color: #69f0ae; }
+.lad2-mi i.dn, .lad-foot i.dn { color: #ff8a80; }
+.lad2-more { color: #8a8a8a; font-size: 9.5px; }
+/* 覆盖全局 table{table-layout:fixed} 与 th,td padding !important */
+.lad2-matrix { table-layout: auto !important; width: max-content; }
+.lad2-matrix th, .lad2-matrix td { padding: 4px 4px !important; }
+.lad2-matrix th { min-width: 84px; }
+.lad2-matrix th.lad2-mh { min-width: 40px; width: 40px; }
+.lad2-mc { width: 84px; min-width: 84px; max-width: 84px; }

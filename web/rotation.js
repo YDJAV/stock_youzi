@@ -29,7 +29,7 @@
 
     var state = {
         themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '',
-        mode: T.readJSON(LS_MODE, 'mine') || 'mine',
+        mode: 'mine',
         picker: false, query: '', boards: [], boardsLoading: false, boardsErr: '', boardsTried: false
     };
 
@@ -161,66 +161,6 @@
         return best ? best.name : '';
     }
 
-    /* ---------- 同花顺指数排行（发现模式） ----------
-       东财板块排行接口已不可达；同花顺指数快照支持一次传全量代码，
-       390 个概念 / 320 个行业各一次请求即可拿到全部涨跌幅与成交额。 */
-    function thsRank(kind) {
-        var THS = window.__YZ_THS__;
-        return THS.boards(false).then(function (list) {
-            var want = kind === 'industry' ? 'industry' : 'concept';
-            var items = list.filter(function (b) { return b.kind === want; });
-            if (!items.length) throw new Error('同花顺板块清单为空');
-            var nameOf = {};
-            items.forEach(function (b) { nameOf[b.code] = b.name; });
-            var codes = items.map(function (b) { return b.code; });
-            var chunks = [];
-            for (var i = 0; i < codes.length; i += 150) chunks.push(codes.slice(i, i + 150));
-            var out = [];
-            return T.eachLimit(chunks, 2, function (g) {
-                return THS.get('/api/a-share-index/prices/snapshot?thscodes=' + encodeURIComponent(g.join(',')), 25000)
-                    .then(function (d) {
-                        (d.item || []).forEach(function (x) {
-                            var nm = nameOf[x.thscode];
-                            if (!nm || T.isNoise(nm)) return;
-                            out.push({
-                                code: x.thscode, name: nm,
-                                pct: Number(x.price_change_ratio_pct) || 0,
-                                amt: Number(x.turnover) || 0
-                            });
-                        });
-                    }).catch(function () {});
-            }).then(function () {
-                if (!out.length) throw new Error('指数快照为空');
-                out.sort(function (a, b) { return b.pct - a.pct; });
-                return out;
-            });
-        });
-    }
-    function loadBoardRank(force) {
-        var THS = window.__YZ_THS__;
-        if (!THS || !THS.has()) {
-            return Promise.reject(new Error('概念/行业排行需要同花顺 Key（「我的」→ 数据源），或改用「我的追踪」自选题材'));
-        }
-        var kind = state.mode === 'industry' ? 'industry' : 'concept';
-        var key = LS_RANK + T.todayKey();
-        var cached = T.readJSON(key, null);
-        var field = kind === 'industry' ? 'ic' : 'cc';
-        if (!force && cached && cached.ths && cached[field] && cached[field].length) return Promise.resolve(cached);
-        return thsRank(kind).then(function (list) {
-            var rank = (cached && cached.ths) ? cached : { ths: true };
-            rank[field] = list;
-            T.writeJSON(key, rank);
-            return rank;
-        });
-    }
-
-    function pickFromRank(meta, snaps, stockMap, rank, mode) {
-        var list = ((mode === 'industry') ? rank.ic : rank.cc) || [];
-        var cap = (mode === 'industry') ? 12 : 16;
-        return list.slice(0, cap).map(function (x) {
-            return { name: x.name, code: x.code, kind: mode === 'industry' ? 'industry' : 'concept', src: 'ths' };
-        });
-    }
 
     /* ---------- K线 ---------- */
     function thsKlineBatch(codes) {
@@ -287,21 +227,12 @@
         for (var i = snapDates.length - 1; i >= 0; i--) { if (snapDates[i] < today) { yestDate = snapDates[i]; break; } }
         var snapYest = yestDate ? snaps[yestDate] : null;
 
-        var themes;
-        if (state.mode === 'mine') {
-            themes = track().map(function (x) { return { name: x.name, code: x.code, kind: x.kind, src: x.src || 'em' }; });
-            if (!themes.length) { state.themes = []; state.loading = false; state.progress = ''; return Promise.resolve(); }
-        }
+        var themes = track().map(function (x) { return { name: x.name, code: x.code, kind: x.kind, src: x.src || 'em' }; });
+        if (!themes.length) { state.themes = []; state.loading = false; state.progress = ''; return Promise.resolve(); }
 
         var metaP = T.loadConceptMeta().catch(function () { return T.readJSON('yz_concept_meta_v2', {}) || {}; });
-        var rankP = (state.mode === 'mine') ? Promise.resolve(null) : loadBoardRank(force);
 
-        return Promise.all([metaP, rankP]).then(function (res) {
-            var meta = res[0], rank = res[1];
-            if (state.mode !== 'mine') {
-                themes = pickFromRank(meta, snaps, stockMap, rank, state.mode);
-                if (!themes.length) throw new Error('排行接口为空，可切到「我的追踪」自选题材');
-            }
+        return metaP.then(function (meta) {
             var cacheKey = LS_ROTK + today;
             var cache = force ? null : T.readJSON(cacheKey, null);
             var kmap = (cache && cache.kmap) || {};
@@ -371,28 +302,12 @@
         state.themes.forEach(function (t) { if (t.state === '轮动窗口') winCnt++; else if (t.consecNeg > 0) adjCnt++; });
 
         var head = el('div', 'rot-head');
-        var sub = mine
-            ? '自选题材 · 点行看节奏' + (state.themes.length ? ' · 轮动窗口 ' + winCnt + ' / 调整中 ' + adjCnt : '')
-            : '同花顺' + (state.mode === 'industry' ? '行业' : '概念') + '排行 · 按当日涨幅取前' + (state.mode === 'industry' ? '12' : '16') + '（发现用，可加入追踪）';
-        head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + (mine ? n + ' 追踪' : state.themes.length + ' 题材') + '</span></div>' +
+        var sub = '自选题材 · 点行看节奏' + (state.themes.length ? ' · 轮动窗口 ' + winCnt + ' / 调整中 ' + adjCnt : '');
+        head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + n + ' 追踪</span></div>' +
             '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') + sub + '</div>';
         root.appendChild(head);
 
-        var src = el('div', 'rot-src');
-        [['mine', '我的追踪'], ['concept', '概念排行'], ['industry', '行业排行']].forEach(function (m) {
-            var b = el('div', 'rot-src-btn' + (state.mode === m[0] ? ' on' : ''), m[1]);
-            b.onclick = function () {
-                if (state.mode === m[0] || state.loading) return;
-                state.mode = m[0]; T.writeJSON(LS_MODE, m[0]);
-                state.themes = []; state.expanded = {}; state.error = '';
-                if (m[0] === 'mine' && !track().length) state.picker = true;
-                window.__renderRotation(root, true);
-            };
-            src.appendChild(b);
-        });
-        root.appendChild(src);
-
-        if (mine) renderTrackBar(root);
+        renderTrackBar(root);
 
         var msg = el('div', 'rot-msg');
         root.appendChild(msg);
