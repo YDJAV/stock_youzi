@@ -161,57 +161,64 @@
         return best ? best.name : '';
     }
 
-    /* ---------- 东财排行（发现模式） ---------- */
-    function fetchRank(fs, fid, pz) {
-        var url = API_CONCEPT + '?pn=1&pz=' + pz + '&po=1&np=1&fltt=2&invt=2&fid=' + fid + '&fs=' + fs + '&fields=f12,f14,f3,f62&_=' + Date.now();
-        return T.fetchJSON(url, 9000, 2).then(function (j) {
-            var d = j && j.data && j.data.diff;
-            var arr = d ? (Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; })) : [];
-            return arr.filter(function (x) { return x && x.f12; }).map(function (x) {
-                return { bk: x.f12, name: x.f14, pct: +x.f3 || 0, net: +x.f62 || 0 };
+    /* ---------- 同花顺指数排行（发现模式） ----------
+       东财板块排行接口已不可达；同花顺指数快照支持一次传全量代码，
+       390 个概念 / 320 个行业各一次请求即可拿到全部涨跌幅与成交额。 */
+    function thsRank(kind) {
+        var THS = window.__YZ_THS__;
+        return THS.boards(false).then(function (list) {
+            var want = kind === 'industry' ? 'industry' : 'concept';
+            var items = list.filter(function (b) { return b.kind === want; });
+            if (!items.length) throw new Error('同花顺板块清单为空');
+            var nameOf = {};
+            items.forEach(function (b) { nameOf[b.code] = b.name; });
+            var codes = items.map(function (b) { return b.code; });
+            var chunks = [];
+            for (var i = 0; i < codes.length; i += 150) chunks.push(codes.slice(i, i + 150));
+            var out = [];
+            return T.eachLimit(chunks, 2, function (g) {
+                return THS.get('/api/a-share-index/prices/snapshot?thscodes=' + encodeURIComponent(g.join(',')), 25000)
+                    .then(function (d) {
+                        (d.item || []).forEach(function (x) {
+                            var nm = nameOf[x.thscode];
+                            if (!nm || T.isNoise(nm)) return;
+                            out.push({
+                                code: x.thscode, name: nm,
+                                pct: Number(x.price_change_ratio_pct) || 0,
+                                amt: Number(x.turnover) || 0
+                            });
+                        });
+                    }).catch(function () {});
+            }).then(function () {
+                if (!out.length) throw new Error('指数快照为空');
+                out.sort(function (a, b) { return b.pct - a.pct; });
+                return out;
             });
-        }).catch(function () { return []; });
+        });
     }
     function loadBoardRank(force) {
+        var THS = window.__YZ_THS__;
+        if (!THS || !THS.has()) {
+            return Promise.reject(new Error('概念/行业排行需要同花顺 Key（「我的」→ 数据源），或改用「我的追踪」自选题材'));
+        }
+        var kind = state.mode === 'industry' ? 'industry' : 'concept';
         var key = LS_RANK + T.todayKey();
-        if (!force) { var c = T.readJSON(key, null); if (c && c.cc) return Promise.resolve(c); }
-        return Promise.all([
-            fetchRank('m:90+t:3', 'f3', 40), fetchRank('m:90+t:3', 'f62', 40),
-            fetchRank('m:90+t:2', 'f3', 30), fetchRank('m:90+t:2', 'f62', 30)
-        ]).then(function (r) {
-            var rank = { cc: r[0], cn: r[1], ic: r[2], inn: r[3] };
+        var cached = T.readJSON(key, null);
+        var field = kind === 'industry' ? 'ic' : 'cc';
+        if (!force && cached && cached.ths && cached[field] && cached[field].length) return Promise.resolve(cached);
+        return thsRank(kind).then(function (list) {
+            var rank = (cached && cached.ths) ? cached : { ths: true };
+            rank[field] = list;
             T.writeJSON(key, rank);
             return rank;
         });
     }
 
     function pickFromRank(meta, snaps, stockMap, rank, mode) {
-        var latest = latestSnap(snaps);
-        var lists = (mode === 'industry') ? [rank.ic, rank.inn] : [rank.cc, rank.cn];
-        var cand = {}, score = {};
-        lists.forEach(function (list) {
-            (list || []).forEach(function (x, idx) {
-                if (!x || !x.name || T.isNoise(x.name)) return;
-                if (!cand[x.name]) cand[x.name] = { bk: x.bk };
-                score[x.name] = (score[x.name] || 0) + (list.length - idx);
-            });
-        });
-        if (latest && mode !== 'industry') {
-            var cnt = {};
-            (latest.data.zt || []).forEach(function (s) {
-                (stockMap[String(s.code)] || []).forEach(function (n) { cnt[n] = (cnt[n] || 0) + 1; });
-            });
-            Object.keys(cnt).forEach(function (n) {
-                if (T.isNoise(n)) return;
-                if (!cand[n]) { var bk = meta.rev && meta.rev[n]; if (!bk) return; cand[n] = { bk: bk }; }
-                score[n] = (score[n] || 0) + cnt[n] * 3;
-            });
-        }
-        var names = Object.keys(cand);
-        names.sort(function (a, b) { return (score[b] || 0) - (score[a] || 0); });
+        var list = ((mode === 'industry') ? rank.ic : rank.cc) || [];
         var cap = (mode === 'industry') ? 12 : 16;
-        return names.slice(0, cap).map(function (n) {
-            return { name: n, code: cand[n].bk, kind: mode === 'industry' ? 'industry' : 'concept', src: 'em' };
+        return list.slice(0, cap).map(function (x) {
+            return { name: x.name, code: x.code, kind: mode === 'industry' ? 'industry' : 'concept', src: 'ths' };
         });
     }
 
@@ -366,7 +373,7 @@
         var head = el('div', 'rot-head');
         var sub = mine
             ? '自选题材 · 点行看节奏' + (state.themes.length ? ' · 轮动窗口 ' + winCnt + ' / 调整中 ' + adjCnt : '')
-            : '东财' + (state.mode === 'industry' ? '行业' : '概念') + '排行（发现用，可加入追踪）';
+            : '同花顺' + (state.mode === 'industry' ? '行业' : '概念') + '排行 · 按当日涨幅取前' + (state.mode === 'industry' ? '12' : '16') + '（发现用，可加入追踪）';
         head.innerHTML = '<div class="rot-title">题材轮动矩阵 <span class="rot-count">' + (mine ? n + ' 追踪' : state.themes.length + ' 题材') + '</span></div>' +
             '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') + sub + '</div>';
         root.appendChild(head);

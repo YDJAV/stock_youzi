@@ -2,7 +2,7 @@
    游资动向 · 严格模式股票池
    三层：观察 / 备战 / 持仓；手动搜索入池
    六项检查：位置 / 趋势 / 人气 / 量能 / 指标(手输) / 业绩
-   一票否决：趋势=下跌 或 业绩=有雷
+   一票否决：趋势=下跌 或 立案调查/退市风险等大雷（业绩亏损只提示）
    进备战：六项全确认 + 买点/止损/目标三价必填 + 无否决
    结论 3 个交易日过期置灰；持仓破止损红警 + 继续持有理由
    ============================================================ */
@@ -114,11 +114,12 @@
             var rev = Number(fin.TOTAL_OPERATE_INCOME) || 0;
             var revYoy = fin.YSTZ != null ? Number(fin.YSTZ) : null;
             var rd = String(fin.REPORTDATE || '').slice(0, 10);
-            var bad = np < 0 || (npYoy != null && npYoy <= -50);
-            finCls = bad ? 'bad' : 'ok';
+            var warn = np < 0 || (npYoy != null && npYoy <= -50);
+            finCls = warn ? 'mid' : 'ok';
             finance = rd + '报 · 净利 ' + T.fmtMoney(np) + (npYoy != null ? '(同比' + T.fmtPct(npYoy) + ')' : '') +
                 ' · 营收 ' + T.fmtMoney(rev) + (revYoy != null ? '(同比' + T.fmtPct(revYoy) + ')' : '') +
-                ' · EPS ' + (fin.BASIC_EPS != null ? fin.BASIC_EPS : '—') + (bad ? ' · ⚠有雷' : ' · 正常');
+                ' · EPS ' + (fin.BASIC_EPS != null ? fin.BASIC_EPS : '—') +
+                (warn ? ' · ⚠亏损或大幅下滑（仅提示，不否决）' : ' · 正常');
         } else { finance = '业绩数据暂缺（接口未返回）'; finCls = 'mid'; }
         return {
             position: { auto: position }, trend: { auto: trend, cls: trendCls },
@@ -195,9 +196,56 @@
         save();
         return true;
     }
+    /* 一票否决只看硬伤：趋势下跌 或 立案调查/退市风险等大雷；业绩亏损只提示 */
     function vetoOf(s) {
         var c = s.checks || {};
-        return (c.trend && c.trend.cls === 'down') || (c.finance && c.finance.cls === 'bad');
+        return (c.trend && c.trend.cls === 'down') || !!(s.risk && s.risk.level === 'hard');
+    }
+
+    /* ---------- 大雷核查：同花顺公告 ---------- */
+    var RE_HARD = /立案|终止上市|退市风险警示|重大违法强制退市|欺诈发行|市场禁入/;
+    var RE_SOFT = /警示函|监管关注|问询函|关注函|通报批评|公开谴责|责令改正|行政处罚|风险提示/;
+    function fetchRisk(code, name) {
+        var nm = String(name || '');
+        var stHard = /(^|[^A-Za-z])\*?ST/i.test(nm) || /退$/.test(nm);
+        var base = { checked: false, level: 'none', hard: [], soft: [], pages: 0, at: T.todayKey() };
+        if (stHard) { base.hard.push({ date: '', title: '名称含 ST / 退市标记' }); base.level = 'hard'; }
+        var THS = window.__YZ_THS__;
+        if (!THS || !THS.has()) {
+            base.note = '未配置同花顺 Key，无法核查公告（仅按名称判断）';
+            return Promise.resolve(base);
+        }
+        var ctime = '0', pages = 0, hard = [], soft = [];
+        function finish(extra) {
+            if (extra) hard.push(extra);
+            return {
+                checked: true, level: hard.length ? 'hard' : (soft.length ? 'soft' : 'none'),
+                hard: hard, soft: soft.slice(0, 6), pages: pages, at: T.todayKey()
+            };
+        }
+        function page() {
+            return THS.get('/api/news/notice/list?thscode=' + THS.toThs(code) +
+                '&ctime=' + encodeURIComponent(ctime) + '&limit=100&classify=all', 15000)
+                .then(function (d) {
+                    var items = (d && d.items) || [];
+                    items.forEach(function (x) {
+                        var t = String(x.title || '');
+                        if (RE_HARD.test(t)) hard.push({ date: x.date || '', title: t, url: x.pc_url || '' });
+                        else if (RE_SOFT.test(t)) soft.push({ date: x.date || '', title: t, url: x.pc_url || '' });
+                    });
+                    pages++;
+                    if (items.length && d.next_ctime && pages < 3 && !hard.length && !stHard) {
+                        ctime = d.next_ctime;
+                        return page();
+                    }
+                    return finish(stHard ? { date: '', title: '名称含 ST / 退市标记' } : null);
+                });
+        }
+        return page().catch(function () {
+            base.note = '公告接口取数失败，未能完成大雷核查';
+            base.level = base.hard.length ? 'hard' : 'none';
+            return base;
+        });
     }
     function allConfirmed(s) {
         var c = s.checks || {};
@@ -353,9 +401,31 @@
             var vb = el('div', 'pool-veto-banner');
             var reasons = [];
             if (s.checks.trend && s.checks.trend.cls === 'down') reasons.push('趋势=下跌');
-            if (s.checks.finance && s.checks.finance.cls === 'bad') reasons.push('业绩=有雷');
+            if (s.risk && s.risk.level === 'hard') {
+                var h = (s.risk.hard && s.risk.hard[0]) || null;
+                reasons.push('大雷：' + (h ? h.title.replace(/^[^：:]*[：:]/, '') : '立案/退市风险'));
+            }
             vb.innerHTML = '⛔ 一票否决：' + reasons.join(' / ') + ' —— 严格模式禁止进入备战池';
             scroll.appendChild(vb);
+        }
+        /* 公告风险核查结果（业绩亏损只提示，这里才是硬雷） */
+        var rk = s.risk;
+        if (rk) {
+            var rb = el('div', 'pool-risk' + (rk.level === 'hard' ? ' hard' : (rk.level === 'soft' ? ' soft' : '')));
+            var lines = [];
+            if (rk.level === 'hard') lines.push('<b>⛔ 查到大雷</b>');
+            else if (rk.level === 'soft') lines.push('<b>⚠ 有监管类公告（提示）</b>');
+            else if (rk.checked) lines.push('<b>✓ 近期公告未见立案/退市等大雷</b>');
+            else lines.push('<b>公告未核查</b>' + (rk.note ? '：' + rk.note : '，点上方刷新自动数据'));
+            (rk.hard || []).slice(0, 3).forEach(function (x) {
+                lines.push('<div class="pool-risk-i hard">' + (x.date || '') + ' ' + x.title + '</div>');
+            });
+            (rk.soft || []).slice(0, 3).forEach(function (x) {
+                lines.push('<div class="pool-risk-i">' + (x.date || '') + ' ' + x.title + '</div>');
+            });
+            if (rk.checked) lines.push('<div class="pool-risk-n">已扫描最近 ' + (rk.pages || 1) * 20 + ' 条公告 · ' + (rk.at || '') + '</div>');
+            rb.innerHTML = lines.join('');
+            scroll.appendChild(rb);
         }
         var cal = T.readJSON(LS_CAL, null);
         var expired = s.checkDate && tradeDaysSince(s.checkDate, cal && cal.dates) >= 3;
@@ -363,7 +433,7 @@
             scroll.appendChild(el('div', 'pool-exp-banner', '⏳ 检查结论已过期（≥3个交易日），请刷新数据并重新逐项确认'));
         }
 
-        var refresh = el('div', 'pool-refresh', ui.loading ? '数据刷新中…' : '↻ 刷新自动数据（位置/趋势/人气/量能/业绩）');
+        var refresh = el('div', 'pool-refresh', ui.loading ? '数据刷新中…' : '↻ 刷新自动数据（位置/趋势/人气/量能/业绩/大雷核查）');
         refresh.onclick = function () { if (!ui.loading) refreshAuto(scroll.parentNode, s); };
         scroll.appendChild(refresh);
 
@@ -528,9 +598,11 @@
             fetchKline(code).catch(function (e) { return { err: e }; }),
             fetchQuote(code).catch(function () { return {}; }),
             fetchFinance(code).catch(function () { return null; }),
+            fetchRisk(code, s.name).catch(function () { return { checked: false, level: 'none', hard: [], soft: [], note: '公告核查失败' }; }),
             (window.__YZ_HOT__ ? window.__YZ_HOT__.ensureLoaded().catch(function () { return []; }) : Promise.resolve([]))
         ]).then(function (res) {
             var kl = res[0], quote = res[1], fin = res[2];
+            s.risk = res[3] || { checked: false, level: 'none', hard: [], soft: [] };
             if (!kl || kl.err || !kl.bars || !kl.bars.length) {
                 ui.loading = false;
                 var THS = window.__YZ_THS__;
