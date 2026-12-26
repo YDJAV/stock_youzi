@@ -1003,3 +1003,19 @@ th { font-size: 12.5px !important; }
 .lad2-matrix th { min-width: 84px; }
 .lad2-matrix th.lad2-mh { min-width: 40px; width: 40px; }
 .lad2-mc { width: 84px; min-width: 84px; max-width: 84px; }
+
+/* ===== 轮动 · 节奏卡下方内嵌K线 ===== */
+.rot-kembed { margin: 8px 0 10px; }
+.rot-kload { padding: 18px 10px; text-align: center; color: #8a8a8a; font-size: 12px; background: #0b0b0b; border: 1px solid #1c1c1c; border-radius: 10px; }
+.kl-embed { position: relative; background: #0a0a0a; border: 1px solid #1c1c1c; border-radius: 10px; display: flex; flex-direction: column; color: #e0e0e0; font-size: 13px; overflow: hidden; }
+.kl-embed * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.kl-embed .kl-head { padding: 8px 10px 4px; }
+.kl-embed .kl-name { font-size: 14px; }
+.kl-embed .kl-p { font-size: 16px; }
+.kl-embed .kl-periods { padding: 2px 8px 5px; }
+.kl-embed .kl-pb { padding: 5px 10px; font-size: 12px; }
+.kl-embed .kl-legend { padding: 2px 10px 4px; font-size: 10.5px; }
+.kl-embed .kl-chart { flex: none; height: 250px; margin: 0 4px; }
+.kl-embed .kl-foot { padding: 4px 10px 7px; font-size: 10px; }
+.rot-src-note, .rot-note { white-space: normal !important; overflow-wrap: anywhere; word-break: break-word; }
+.rot-card, .rot-detail { white-space: normal; }

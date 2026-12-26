@@ -474,9 +474,10 @@
         setTimeout(function () { try { inp.focus(); } catch (e) {} }, 50);
     }
 
-    /* 概念/行业指数K线：同花顺指数为主，东财板块兜底（两边代码互相补齐） */
-    function openIndexKline(t) {
-        if (!window.__showKline) { T.toast('K线模块未加载', 'err'); return; }
+    /* 概念/行业指数K线：直接内嵌在节奏卡下方，不再点按钮开浮层 */
+    function embedIndexKline(host, t) {
+        if (!window.__embedKline) { host.innerHTML = '<div class="tp-hint err">K线模块未加载</div>'; return; }
+        host.innerHTML = '<div class="rot-kload">K线加载中…</div>';
         var opts = { kind: t.kind };
         if (t.src === 'ths') opts.thscode = t.code; else opts.bk = t.code;
         var jobs = [];
@@ -494,7 +495,14 @@
                 if (hit) opts.thscode = hit.code;
             }).catch(function () {}));
         }
-        Promise.all(jobs).then(function () { window.__showKline(t.code, t.name, opts); });
+        Promise.all(jobs).then(function () {
+            if (!document.body.contains(host)) return;
+            if (!opts.thscode && !opts.bk) {
+                host.innerHTML = '<div class="tp-hint err">该题材没有可用的指数代码，画不出K线</div>';
+                return;
+            }
+            window.__embedKline(host, t.code, t.name, opts);
+        });
     }
 
     function renderDetail(detail, t, root) {
@@ -512,9 +520,6 @@
             ((back || t.state === '轮动窗口') ? '<div class="rot-card-r rot-confirm">回流确认：' + chip(yang, '阳线') + chip(ztUp, '涨停回升') + chip(netPos, '净额转正') + '</div>' : '') +
             '<div class="rot-note">' + explain(t) + '</div>' +
             (t.src === 'ths' ? '<div class="rot-src-note">板块K线来自同花顺官方（' + t.code + '）；涨停/龙虎统计按东财概念名匹配，名称不同则为 0，以K线节奏为准。</div>' : '');
-        var kbtn = el('span', 'rot-kbtn', '看K线');
-        kbtn.onclick = function (ev) { ev.stopPropagation(); openIndexKline(t); };
-        card.querySelector('.rot-card-h').appendChild(kbtn);
         card.querySelector('.rot-pin').onclick = function () {
             if (t.tracked) {
                 removeTrack(t.code, t.name).then(function (ok) {
@@ -531,6 +536,10 @@
             }
         };
         detail.appendChild(card);
+
+        var khost = el('div', 'rot-kembed');
+        detail.appendChild(khost);
+        embedIndexKline(khost, t);
 
         var tl = el('div', 'rot-timeline');
         tl.innerHTML = '<div class="rot-tl-title">近10日复盘（领涨股来自本地涨停快照，无快照日记 —）</div>';

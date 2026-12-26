@@ -30,6 +30,11 @@
     ];
     var UP = '#ff5252', DOWN = '#26c281';
 
+    /* 日线缓存跨实例共享，避免同一标的重复请求 */
+    var thsDaily = {};
+
+    /* 每个实例（全屏浮层 / 页内嵌入）各自持有一套状态与画布 */
+    function createInstance() {
     var S = {
         code: '', name: '', period: PERIODS[5],
         bars: [], mas: {}, show: {},
@@ -99,13 +104,12 @@
 
     /* ---------- 数据 ---------- */
     /* 日/周/月/年K 主源＝同花顺官方日线（周/月/年由日线本地聚合）；分钟级与兜底＝东财 */
-    var thsDaily = {};   /* code -> 日线 bars（本次运行内缓存） */
 
     function thsFetchDaily(cacheKey, path, days) {
         if (thsDaily[cacheKey] && thsDaily[cacheKey].length) return Promise.resolve(thsDaily[cacheKey]);
         var THS = window.__YZ_THS__;
         var end = Date.now(), start = end - days * 86400000;
-        return THS.get(path + '&start=' + start + '&end=' + end, 20000).then(function (d) {
+        return THS.get(path + '&start=' + start + '&end=' + end, 20000, 3).then(function (d) {
             var bars = [], prev = null;
             (d.item || []).forEach(function (x) {
                 var c = Number(x.close_price);
@@ -208,8 +212,11 @@
         var sid = S.idx ? (S.idx.bk ? '90.' + S.idx.bk : '') : secid(S.code);
         if (!sid) {
             S.loading = false;
-            S.err = S.idx ? '该题材没有对应的东财板块代码，取指数K线需要同花顺 Key（「我的」→ 数据源）。'
-                          : '标的代码有误';
+            var keyed = window.__YZ_THS__ && window.__YZ_THS__.has();
+            S.err = S.idx
+                ? (keyed ? '指数K线取数失败（官方接口暂时不可用或限流），点重试再试一次。'
+                         : '该题材没有对应的东财板块代码，取指数K线需要同花顺 Key（「我的」→ 数据源）。')
+                : '标的代码有误';
             S.bars = []; S.cross = -1; S.src = ''; updateHead(); clearChart(); renderMsg();
             if (cb) cb(false);
             return;
@@ -260,23 +267,20 @@
     }
 
     /* ---------- 界面 ---------- */
-    function buildOverlay() {
-        injectCss();
-        overlay = document.createElement('div');
-        overlay.id = 'klOverlay';
-
+    function buildUI(root, periodList, withClose) {
+        overlay = root;
         var head = document.createElement('div');
         head.className = 'kl-head';
         head.innerHTML =
-            '<div class="kl-close">✕</div>' +
+            (withClose ? '<div class="kl-close">✕</div>' : '') +
             '<div class="kl-title"><div class="kl-name"></div><div class="kl-code"></div></div>' +
             '<div class="kl-price"><div class="kl-p"></div><div class="kl-pc"></div></div>';
-        overlay.appendChild(head);
-        head.querySelector('.kl-close').addEventListener('click', close);
+        root.appendChild(head);
+        if (withClose) head.querySelector('.kl-close').addEventListener('click', close);
 
         var periods = document.createElement('div');
         periods.className = 'kl-periods';
-        PERIODS.forEach(function (p) {
+        periodList.forEach(function (p) {
             var b = document.createElement('div');
             b.className = 'kl-pb' + (p.key === S.period.key ? ' on' : '');
             b.textContent = p.label;
@@ -292,7 +296,7 @@
             });
             periods.appendChild(b);
         });
-        overlay.appendChild(periods);
+        root.appendChild(periods);
 
         legendEl = document.createElement('div');
         legendEl.className = 'kl-legend';
@@ -309,7 +313,7 @@
             });
             legendEl.appendChild(s);
         });
-        overlay.appendChild(legendEl);
+        root.appendChild(legendEl);
 
         var chart = document.createElement('div');
         chart.className = 'kl-chart';
@@ -322,16 +326,24 @@
         msg.className = 'kl-msg';
         msg.style.display = 'none';
         chart.appendChild(msg);
-        overlay.appendChild(chart);
+        root.appendChild(chart);
 
         var foot = document.createElement('div');
         foot.className = 'kl-foot';
         foot.innerHTML = '<span>拖动平移 · 长按十字线 · 双指缩放</span><span class="kl-src">前复权</span>';
-        overlay.appendChild(foot);
+        root.appendChild(foot);
 
-        document.body.appendChild(overlay);
         ctx = canvas.getContext('2d');
         bindChartEvents(chart);
+        return chart;
+    }
+
+    function buildOverlay() {
+        injectCss();
+        var ov = document.createElement('div');
+        ov.id = 'klOverlay';
+        buildUI(ov, PERIODS, true);
+        document.body.appendChild(ov);
         window.addEventListener('resize', function () { if (overlay) { resize(); draw(); } });
     }
 
@@ -683,6 +695,48 @@
         try { document.body.style.overflow = ''; } catch (e) {}
     }
 
-    window.__showKline = open;
-    window.__closeKline = close;
+    /* 页内嵌入：直接把K线画在给定容器里，不用浮层 */
+    function mount(host, code, name, opts) {
+        opts = opts || {};
+        var isIdx = !!(opts.thscode || opts.bk);
+        if (!isIdx) {
+            code = String(code || '').replace(/\D/g, '');
+            if (code.length !== 6) return null;
+        }
+        injectCss();
+        host.innerHTML = '';
+        host.classList.add('kl-embed');
+        S.idx = isIdx ? { thscode: opts.thscode || '', bk: opts.bk || '', kind: opts.kind || '' } : null;
+        S.code = isIdx ? (opts.thscode || opts.bk) : code;
+        S.name = name || S.code;
+        S.period = PERIODS[5];
+        S.bars = []; S.mas = {}; S.err = ''; S.src = ''; S.cross = -1;
+        var list = isIdx ? PERIODS.filter(function (p) { return p.klt >= 101; }) : PERIODS;
+        buildUI(host, list, false);
+        overlay.querySelector('.kl-name').textContent = S.name;
+        overlay.querySelector('.kl-code').textContent = S.code + ' · ' + S.period.label + (isIdx ? ' · 指数' : '');
+        resize();
+        fetchKline();
+        var onR = function () {
+            if (!document.body.contains(host)) { window.removeEventListener('resize', onR); return; }
+            resize(); draw();
+        };
+        window.addEventListener('resize', onR);
+        return { refresh: function () { resize(); fetchKline(); } };
+    }
+
+    return { open: open, close: close, mount: mount };
+    }
+
+    var full = null;
+    window.__showKline = function (code, name, opts) {
+        if (!full) full = createInstance();
+        full.open(code, name, opts);
+    };
+    window.__closeKline = function () { if (full) full.close(); };
+    /* __embedKline(host, code, name, opts) → 页内K线，返回 {refresh} */
+    window.__embedKline = function (host, code, name, opts) {
+        if (!host) return null;
+        return createInstance().mount(host, code, name, opts);
+    };
 })();

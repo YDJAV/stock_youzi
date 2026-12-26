@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.10.0';
+    var WEB_VERSION = '1.11.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 

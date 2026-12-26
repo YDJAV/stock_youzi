@@ -4160,7 +4160,10 @@ var YYZ_TAG_LIST = [
             })
             .catch(function (e) {
                 clearTimeout(timer);
-                if (retry > 0) return new Promise(function (r) { setTimeout(r, 800); }).then(function () { return get(path, ms, retry - 1); });
+                if (retry > 0) {
+                    var wait = /429|限流/.test((e && e.message) || '') ? 1600 : 800;
+                    return new Promise(function (r) { setTimeout(r, wait); }).then(function () { return get(path, ms, retry - 1); });
+                }
                 var m = (e && e.message) || String(e);
                 if (e && e.name === 'AbortError') m = '请求超时（' + Math.round(ms / 1000) + '秒），网络慢或被拦截';
                 else if (/Failed to fetch|NetworkError|Load failed/i.test(m)) m = '网络不可达（Failed to fetch）：检查手机网络/是否被拦截';
