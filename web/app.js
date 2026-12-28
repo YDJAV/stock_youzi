@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.14.0';
+    var WEB_VERSION = '1.15.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -89,7 +89,8 @@
                 if (!(window.fs >= 1 && window.fs <= 5) && typeof window.getSource === 'function') window.getSource(state.lastLhbFs || 1);
             } else {
                 if (r2) r2.style.display = 'none';
-                if (r3) r3.style.display = '';
+                /* 题材页三块都不读顶部日期：天梯自带数据日 + 30日柱切换，日期栏在题材页无用，隐藏 */
+                if (r3) r3.style.display = 'none';
                 if (window.fs !== 6 && typeof window.getSource === 'function') window.getSource(6);
             }
         } else {
