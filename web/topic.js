@@ -381,7 +381,7 @@
 
     /* ---------- 渲染 ---------- */
     var state = {
-        mode: 'ladder',
+        mode: 'rotation',
         loading: false,
         date: '',
         money: [],
@@ -404,7 +404,7 @@
 
         var bar = el('div', 'tp-bar');
         var modes = [
-            ['ladder', '连板天梯'], ['rotation', '轮动'], ['hot', '人气']
+            ['rotation', '轮动'], ['hot', '人气'], ['ladder', '连板天梯']
         ];
         modes.forEach(function (m) {
             var b = el('button', 'tp-seg-btn', m[1]);
