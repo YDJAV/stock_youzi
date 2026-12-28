@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.11.0';
+    var WEB_VERSION = '1.12.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -49,46 +49,7 @@
             var m = el('div', 'yz-mod'); m.id = 'modMine'; m.style.display = 'none';
             document.body.appendChild(m);
         }
-        if (!document.getElementById('modLhbPro')) {
-            var l = el('div', 'yz-mod'); l.id = 'modLhbPro'; l.style.display = 'none';
-            document.body.appendChild(l);
-        }
     }
-
-    /* 龙虎榜数据源切换：官方榜 / 经典版（开盘啦） */
-    function lhbSrc() {
-        var v = T.readJSON('yz_lhb_src', '');
-        /* 默认经典版：官方榜需要 Key 且依赖同花顺接口，避免一进来就空白 */
-        return v || 'classic';
-    }
-    function ensureLhbBar() {
-        var bar = document.getElementById('lhbSrcBar');
-        if (bar) return bar;
-        bar = el('div', 'lhb-srcbar'); bar.id = 'lhbSrcBar';
-        [['pro', '官方榜'], ['classic', '经典版']].forEach(function (s) {
-            var b = el('div', 'lhb-srcbtn', s[1]);
-            b.setAttribute('data-src', s[0]);
-            b.onclick = function () { window.__setLhbSrc(s[0]); };
-            bar.appendChild(b);
-        });
-        var head = document.getElementById('mHead');
-        var content = document.getElementById('content');
-        if (head && head.parentNode) head.parentNode.insertBefore(bar, head.nextSibling);
-        else if (content && content.parentNode) content.parentNode.insertBefore(bar, content);
-        else document.body.appendChild(bar);
-        return bar;
-    }
-    function markLhbBar() {
-        var bar = document.getElementById('lhbSrcBar');
-        if (!bar) return;
-        var cur = lhbSrc();
-        var btns = bar.querySelectorAll('.lhb-srcbtn');
-        for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].getAttribute('data-src') === cur);
-    }
-    window.__setLhbSrc = function (v) {
-        T.writeJSON('yz_lhb_src', v);
-        setModule('lhb');
-    };
 
     function markNav() {
         var items = document.querySelectorAll('#mNav .mnav-item');
@@ -116,24 +77,6 @@
         var r3 = document.querySelector('#mHead .m-r3');
         var px6 = document.getElementById('px6');
         if (px6) px6.style.display = 'none';
-
-        /* 龙虎榜：官方榜 / 经典版 */
-        var pro = document.getElementById('modLhbPro');
-        var bar = ensureLhbBar();
-        bar.style.display = (m === 'lhb') ? '' : 'none';
-        markLhbBar();
-        if (pro) pro.style.display = 'none';
-        if (m === 'lhb' && lhbSrc() === 'pro') {
-            if (title) title.style.display = '';
-            if (content) content.style.display = 'none';
-            if (pool) pool.style.display = 'none';
-            if (mine) mine.style.display = 'none';
-            if (r2) r2.style.display = 'none';
-            if (r3) r3.style.display = 'none';
-            hideFloatBtns();
-            if (pro) { pro.style.display = ''; if (window.__renderLhbPro) window.__renderLhbPro(pro, false); }
-            return;
-        }
 
         if (m === 'lhb' || m === 'topic') {
             if (title) title.style.display = '';
@@ -302,7 +245,7 @@
             dRun.textContent = '自检中…';
             var THS = window.__YZ_THS__;
             var rMod = diagRow('网页模块');
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderLhbPro': '龙虎榜', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length) rMod.bad('缺少：' + miss.join('/') + '（请完全退出App重开）');
@@ -320,8 +263,6 @@
                 });
             }
             if (THS && THS.has()) {
-                step('官方龙虎榜', function () { return THS.get('/api/a-share/special-data/dragon-tiger-list?board_type=all', 20000, 0); },
-                    function (d) { return ((d && d.stock_items) || []).length + ' 只 · ' + ((d && d.trade_date) || ''); });
                 step('官方热榜', function () { return THS.get('/api/a-share/special-data/hot-stock-list?period=day&limit=5', 15000, 0); },
                     function (d) { return ((d && d.item) || []).length + ' 条'; });
                 step('官方连板统计', function () { return THS.get('/api/a-share/special-data/limit-up-statistics', 15000, 0); },
@@ -478,7 +419,7 @@
         setModule(def);
         /* 资源自检：热更新若只写入一部分，这里能立刻看出来而不是静默空白 */
         setTimeout(function () {
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderRotation': '轮动', '__renderHot': '人气', '__renderLhbPro': '龙虎榜', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length && T && T.toast) T.toast('资源不完整（' + miss.join('/') + '），请完全退出App再打开以补全更新', 'err');
