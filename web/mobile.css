@@ -1214,3 +1214,9 @@ th { font-size: 12.5px !important; }
 
 .pp-save { margin-top: 12px; text-align: center; padding: 13px; box-shadow: 0 -8px 16px rgba(0,0,0,.55); background: #c9a227; color: #1a1305; border-radius: 9px; font-size: 15px; font-weight: bold; letter-spacing: 1px; }
 .pp-save:active { background: #e0b52f; }
+
+/* 1.16.1：题材标签 / 手填人气 */
+.pp-tag.thm { background: #1b1226; color: #c9a6f0; border: 1px solid #3a2a52; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-tag.pop.manual { border-style: dashed; }
+.pp-theme-inp { width: 100%; box-sizing: border-box; padding: 8px 10px; background: #0b0b0b; border: 1px solid #242424; border-radius: 7px; color: #e0e0e0; font-size: 12.5px; }
+.pp-3in.one { grid-template-columns: 1fr; }

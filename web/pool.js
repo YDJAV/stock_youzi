@@ -35,6 +35,8 @@
     /* ---------- 数据装载与旧版迁移 ---------- */
     function norm(s) {
         s.tier = s.tier || 'watch';
+        if (s.popManual == null) s.popManual = '';
+        if (s.theme == null) s.theme = '';
         s.holdReasons = s.holdReasons || [];
         if (!s.auto) s.auto = {};
         return s;
@@ -456,8 +458,14 @@
     function tagPop(s) {
         var r = s.auto && s.auto.popRank;
         if (r) return '<span class="pp-tag pop">人气 #' + r + '</span>';
+        if (s.popManual) return '<span class="pp-tag pop manual">人气 #' + s.popManual + '</span>';
         if (ui.hotTotal) return '<span class="pp-tag pop off">人气 ' + (ui.hotTotal + '+') + '</span>';
         return '<span class="pp-tag pop off">人气待取</span>';
+    }
+    function tagTheme(s) {
+        var t = String(s.theme || '').trim();
+        if (!t) return '';
+        return '<span class="pp-tag thm">' + (t.length > 10 ? t.slice(0, 10) : t) + '</span>';
     }
 
     function renderList(scroll) {
@@ -559,7 +567,7 @@
             '<div class="pp-r2">' +
                 (s.pos ? tagPos(s.pos) : '<span class="pp-tag none">位置未选</span>') +
                 (s.trend ? tagTrend(s.trend) : '<span class="pp-tag none">趋势未选</span>') +
-                tagPop(s) +
+                tagPop(s) + tagTheme(s) +
             '</div>' +
             '<div class="pp-note">' + note + '</div>' +
             '<div class="pp-plan">' +
@@ -592,7 +600,7 @@
         hero.innerHTML = '<div class="pp-hero-l"><div class="pp-hero-px ' + (Number(s.pct) > 0 ? 'up' : (Number(s.pct) < 0 ? 'down' : '')) + '">' +
             (s.price != null ? Number(s.price).toFixed(2) : '—') + ' <i>' + pctTxt(s.pct) + '</i></div>' +
             '<div class="pp-hero-tags">' + (s.pos ? tagPos(s.pos) : '<span class="pp-tag none">位置未选</span>') +
-            (s.trend ? tagTrend(s.trend) : '<span class="pp-tag none">趋势未选</span>') + tagPop(s) + '</div></div>' +
+            (s.trend ? tagTrend(s.trend) : '<span class="pp-tag none">趋势未选</span>') + tagPop(s) + tagTheme(s) + '</div></div>' +
             '<div class="pp-hero-r">' + tierLabel(s.tier) + (s.planAt ? '<i>计划 ' + s.planAt + '</i>' : '') + '</div>';
         scroll.appendChild(hero);
 
@@ -629,6 +637,9 @@
         mine.appendChild(el('div', 'pp-kv', '<em>趋势</em><span>' + (s.trend ? trendLabel(s.trend) : '未选') + '</span>'));
         mine.appendChild(el('div', 'pp-kv', '<em>量能</em><span>' + (s.volNote || '未填') + '</span>'));
         mine.appendChild(el('div', 'pp-kv', '<em>指标</em><span>' + (s.indNote || '未填') + '</span>'));
+        mine.appendChild(el('div', 'pp-kv', '<em>题材</em><span>' + (s.theme || '未填') + '</span>'));
+        mine.appendChild(el('div', 'pp-kv', '<em>人气</em><span>' +
+            ((s.auto && s.auto.popRank) ? ('热榜 #' + s.auto.popRank) : (s.popManual ? ('手填 #' + s.popManual) : (ui.hotTotal ? ('热榜 ' + ui.hotTotal + '+，可手填') : '未取到'))) + '</span>'));
         scroll.appendChild(mine);
 
         /* 自动参考 */
@@ -864,6 +875,38 @@
         }
         textField('量能', '自己写', 'volNote', 'volume');
         textField('指标', '自己写', 'indNote', 'indicator');
+
+        /* 炒作题材 */
+        var ft = el('div', 'pp-fld');
+        ft.appendChild(el('div', 'pp-fld-h', '<b>炒作题材</b><i>自己写，列表里显示标签</i>'));
+        var tht = el('input', 'pp-note-inp pp-theme-inp');
+        tht.type = 'text'; tht.placeholder = '例：机器人 / 算力 / 固态电池';
+        tht.value = s.theme || '';
+        tht.oninput = function () { s.theme = tht.value; save(); };
+        ft.appendChild(tht);
+        scroll.appendChild(ft);
+
+        /* 人气名次手填 */
+        var fp = el('div', 'pp-fld');
+        fp.appendChild(el('div', 'pp-fld-h', '<b>人气名次</b><i>热榜前 100 外自己填</i>' +
+            ((s.auto && s.auto.popRank) ? '<span class="pp-ref">热榜 #' + s.auto.popRank + '</span>' : (ui.hotTotal ? '<span class="pp-ref">热榜 ' + ui.hotTotal + '+</span>' : ''))));
+        var pn = el('div', 'pp-3in one');
+        var pc = el('div', 'pp-3c');
+        pc.appendChild(el('em', '', '名次'));
+        var pin = el('input', 'pp-num');
+        pin.type = 'number'; pin.inputMode = 'numeric'; pin.placeholder = '如 156';
+        pin.value = s.popManual || '';
+        pin.onchange = function () {
+            var v = String(pin.value).replace(/\D/g, '');
+            s.popManual = v ? Number(v) : '';
+            save();
+            if (s.auto && s.auto.popRank) T.toast('热榜有名次时以热榜为准', 'ok');
+        };
+        pc.appendChild(pin);
+        pc.appendChild(el('i', '', '留空表示不填'));
+        pn.appendChild(pc);
+        fp.appendChild(pn);
+        scroll.appendChild(fp);
 
         /* 三价 */
         var f3 = el('div', 'pp-fld');
