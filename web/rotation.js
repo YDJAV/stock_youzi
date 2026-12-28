@@ -339,6 +339,8 @@
         table.innerHTML = '<thead>' + thead + '</thead><tbody>' + tbody + '</tbody>';
         scroll.appendChild(table);
         root.appendChild(scroll);
+        /* 进页面直接停在最近一天，不用手动滑到右边 */
+        setTimeout(function () { scroll.scrollLeft = scroll.scrollWidth; }, 30);
 
         var legend = el('div', 'rot-legend');
         legend.innerHTML = '<span class="rot-dot rot-s-up"></span>主升中 <span class="rot-dot rot-s-mid"></span>分歧 ' +
