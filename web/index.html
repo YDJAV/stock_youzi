@@ -2341,11 +2341,11 @@ var YYZ_TAG_LIST = [
         // ==================== 龙虎榜左侧渲染（按市场汇总） ====================
         function renderMarketBoard(container, list) {
             container.innerHTML = "";
-            var ORDER = ["沪主板", "深主板", "创业板", "科创板", "北证A股", "可转债"];
+            /* 只保留 A 股四个板块；北证A股 / 可转债不再展示 */
+            var ORDER = ["沪主板", "深主板", "创业板", "科创板"];
             var markets = {};
             for (var oi = 0; oi < ORDER.length; oi++) markets[ORDER[oi]] = [];
 
-            // 按代码前缀分类
             for (var i = 0; i < list.length; i++) {
                 var item = list[i];
                 var code = String(item.ID || '');
@@ -2354,11 +2354,8 @@ var YYZ_TAG_LIST = [
                 else if (code.startsWith('688')) markets["科创板"].push(obj);
                 else if (code.startsWith('00')) markets["深主板"].push(obj);
                 else if (code.startsWith('30')) markets["创业板"].push(obj);
-                else if (code.startsWith('8') || code.startsWith('4') || code.startsWith('92')) markets["北证A股"].push(obj);
-                else if (code.startsWith('11') || code.startsWith('12')) markets["可转债"].push(obj);
             }
 
-            // 只保留有票的板块，并按涨幅从高到低排序
             var avail = [];
             for (var o2 = 0; o2 < ORDER.length; o2++) {
                 var mkName = ORDER[o2];
@@ -2390,7 +2387,7 @@ var YYZ_TAG_LIST = [
                     var btn = document.createElement("div");
                     btn.className = "mk-tab";
                     btn.innerHTML = mkName + '<b>' + arr.length + '</b>';
-                    btn.onclick = function () { activate(mkName, true); };
+                    btn.onclick = function () { activate(mkName); };
                     btns[mkName] = btn;
                     tabs.appendChild(btn);
 
@@ -2428,18 +2425,14 @@ var YYZ_TAG_LIST = [
                 })(avail[ai]);
             }
 
+            /* 切板块只换下方列表：不选中、不下钻到个股详情 */
             var curMk = null;
-            function activate(mkName, doLoad) {
-                if (curMk === mkName && !doLoad) return;
+            function activate(mkName) {
+                if (curMk === mkName) return;
                 curMk = mkName;
                 for (var p in panes) panes[p].classList.toggle("on", p === mkName);
                 for (var b in btns) btns[b].classList.toggle("on", b === mkName);
                 try { localStorage.setItem("yz_lhb_mkt", mkName); } catch (e) {}
-                var fs = firstOf[mkName];
-                if (!fs) return;
-                var items = panes[mkName].getElementsByClassName("yzy-stock-item");
-                for (var k = 0; k < items.length; k++) items[k].classList.toggle("selected", k === 0);
-                if (doLoad) lhb(fs.code, tt, { noHashSync: true });
             }
 
             container.appendChild(tabs);
@@ -2448,7 +2441,15 @@ var YYZ_TAG_LIST = [
             var saved = "";
             try { saved = localStorage.getItem("yz_lhb_mkt") || ""; } catch (e) {}
             if (avail.indexOf(saved) < 0) saved = avail[0];
-            activate(saved, true);
+            activate(saved);
+
+            /* 首屏：选中当前板块第一只并加载右侧明细（此时非用户点击，不会下钻） */
+            var fs = firstOf[saved];
+            if (fs) {
+                var items = panes[saved].getElementsByClassName("yzy-stock-item");
+                if (items.length) items[0].classList.add("selected");
+                lhb(fs.code, tt, { noHashSync: true });
+            }
         }
 
         // ==================== 龙虎榜明细 ====================
