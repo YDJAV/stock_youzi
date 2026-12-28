@@ -346,6 +346,8 @@
             clearTimeout(longTimer);
             longTimer = setTimeout(function () {
                 if (moved) return;
+                /* 板块切换标签上长按不做任何事（避免误复制/误进K线） */
+                if (longTarget && longTarget.closest && longTarget.closest('.mk-tabs, .mk-tab')) return;
                 /* 长按股票（卡片或表格里的股票名链接）→ 直接看K线 */
                 var code = stockCodeFrom(longTarget);
                 if (code && typeof window.__showKline === 'function') {
