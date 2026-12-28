@@ -250,7 +250,9 @@
                     .then(function (j) {
                         var d = j && j.data && j.data.diff;
                         var arr = d ? (Array.isArray(d) ? d : Object.keys(d).map(function (k) { return d[k]; })) : [];
-                        arr.forEach(function (x) { if (x && x.f12) out[x.f12] = { price: num(x.f2), pct: num(x.f3), turn: num(x.f8) }; });
+                        arr.forEach(function (x) {
+                            if (x && x.f12) out[x.f12] = { price: num(x.f2), pct: num(x.f3), turn: num(x.f8), name: x.f14 ? String(x.f14) : '' };
+                        });
                     }).catch(function () {}));
             })(codes.slice(i, i + 40));
         }
@@ -332,29 +334,49 @@
             }).catch(function () { return { map: {}, total: 0 }; });
     }
 
-    /* ---------- 搜索 ---------- */
+    /* ---------- 搜索：同花顺标的检索优先（名称/代码都行），东财 suggest 兜底 ---------- */
+    function emSearch(kw) {
+        return new Promise(function (resolve) {
+            var url = API_SUGGEST + '?input=' + encodeURIComponent(kw) + '&type=14&token=' + SUGGEST_TOKEN + '&count=10';
+            function parse(data) {
+                var arr = (data && data.QuotationCodeTable && data.QuotationCodeTable.Data) || [];
+                var res = [];
+                arr.forEach(function (x) {
+                    var code = String(x.Code || '').trim();
+                    var name = String(x.Name || '').trim();
+                    if (!/^\d{6}$/.test(code) || !name) return;
+                    var cls = String(x.Classify || '');
+                    if (cls && cls !== 'AStock' && cls !== 'BJStock') return;
+                    if (!/^[036489]\d{5}$/.test(code)) return;
+                    res.push({ code: code, name: name, type: x.SecurityTypeName || 'A股' });
+                });
+                resolve(res.slice(0, 10));
+            }
+            if (typeof window.jsonpEM === 'function') window.jsonpEM(url, function (d, err) { resolve(err ? [] : parse(d)); }, 7000);
+            else T.fetchJSON(url, 7000).then(function (j) { resolve(parse(j)); }).catch(function () { resolve([]); });
+        });
+    }
+    function thsSearch(kw) {
+        var THS = window.__YZ_THS__;
+        if (!THS || !THS.has()) return Promise.resolve([]);
+        return THS.get('/api/meta/tickers/search?q=' + encodeURIComponent(kw) + '&asset_type=a-share&limit=10', 12000)
+            .then(function (d) {
+                var out = [];
+                (d.item || []).forEach(function (x) {
+                    var code = String(x.ticker || '');
+                    if (!/^[036489]\d{5}$/.test(code)) return;    /* 只要沪深A股，去北交所 */
+                    out.push({ code: code, name: x.name || '', type: 'A股' });
+                });
+                return out;
+            }).catch(function () { return []; });
+    }
     function search(kw, cb) {
+        kw = String(kw || '').trim();
         if (!kw) { cb([]); return; }
-        var url = API_SUGGEST + '?input=' + encodeURIComponent(kw) + '&type=14&token=' + SUGGEST_TOKEN + '&count=10';
-        function parse(data) {
-            var arr = (data && data.QuotationCodeTable && data.QuotationCodeTable.Data) || [];
-            var res = [];
-            arr.forEach(function (x) {
-                var code = String(x.Code || '').trim();
-                var name = String(x.Name || '').trim();
-                if (!/^\d{6}$/.test(code) || !name) return;
-                var cls = String(x.Classify || '');
-                if (cls && cls !== 'AStock' && cls !== 'BJStock') return;
-                if (!/^[036489]\d{6}$/.test(code)) return;
-                res.push({ code: code, name: name, type: x.SecurityTypeName || 'A股' });
-            });
-            return res.slice(0, 8);
-        }
-        if (typeof window.jsonpEM === 'function') {
-            window.jsonpEM(url, function (data, err) { cb(err ? [] : parse(data)); }, 7000);
-        } else {
-            T.fetchJSON(url, 7000).then(function (j) { cb(parse(j)); }).catch(function () { cb([]); });
-        }
+        thsSearch(kw).then(function (a) {
+            if (a.length) { cb(a); return; }
+            emSearch(kw).then(function (b) { cb(b); });
+        });
     }
 
     /* ---------- 模型判断 ---------- */
@@ -377,6 +399,31 @@
             });
         }
         return db.stocks[code];
+    }
+
+    /* 名称补全：先同花顺检索，失败再由行情 f14 兜底 */
+    function resolveName(s, root) {
+        if (!s || (s.name && s.name !== s.code)) return;
+        thsSearch(s.code).then(function (list) {
+            var hit = list.filter(function (x) { return x.code === s.code; })[0];
+            if (hit && hit.name) {
+                s.name = hit.name; save();
+                if (root && ui.view === 'list') render(root);
+            }
+        });
+    }
+
+    /* 进池时补一次缺失名称（每只每会话一次） */
+    function fillNames(root) {
+        if (ui.nameTried) return;
+        ui.nameTried = true;
+        var pend = Object.keys(db.stocks).filter(function (k) {
+            var s = db.stocks[k];
+            return s && (!s.name || s.name === s.code);
+        }).slice(0, 8);
+        pend.forEach(function (k, i) {
+            setTimeout(function () { resolveName(db.stocks[k], root); }, 260 * i);
+        });
     }
 
     /* ---------- 渲染入口 ---------- */
@@ -409,7 +456,8 @@
     function tagPop(s) {
         var r = s.auto && s.auto.popRank;
         if (r) return '<span class="pp-tag pop">人气 #' + r + '</span>';
-        return '<span class="pp-tag pop off">人气榜外</span>';
+        if (ui.hotTotal) return '<span class="pp-tag pop off">人气 ' + (ui.hotTotal + '+') + '</span>';
+        return '<span class="pp-tag pop off">人气待取</span>';
     }
 
     function renderList(scroll) {
@@ -739,6 +787,7 @@
                         b2.onclick = function () {
                             var st = stock(kw, kw); save();
                             ui.code = st.code; ui.query = ''; ui.sres = [];
+                            resolveName(st, scroll.parentNode);
                             render(scroll.parentNode);
                         };
                         it2.appendChild(b2);
@@ -887,28 +936,36 @@
     /* ---------- 刷新 ---------- */
     function refreshQuotes(root) {
         var codes = Object.keys(db.stocks);
-        if (!codes.length || ui.quotesBusy || (Date.now() - (ui.quotesAt || 0) < 60000)) return;
-        ui.quotesBusy = true;
-        ui.quotesAt = Date.now();
-        Promise.all([fetchQuotes(codes), hotRanks(false)]).then(function (r) {
-            var q = r[0] || {}, hot = r[1] || { map: {} };
-            var changed = false;
+        if (!codes.length) return;
+        var needQuote = !ui.quotesBusy && (Date.now() - (ui.quotesAt || 0) > 60000);
+        var needHot = !ui.hotBusy && (Date.now() - (ui.hotAt || 0) > 60000);
+        if (!needQuote && !needHot) return;
+        if (needQuote) { ui.quotesBusy = true; ui.quotesAt = Date.now(); }
+        if (needHot) { ui.hotBusy = true; ui.hotAt = Date.now(); }
+        var changed = false;
+        var pQuote = needQuote ? fetchQuotes(codes).then(function (q) {
+            ui.quotesBusy = false;
+            codes.forEach(function (c) {
+                var s = db.stocks[c], pq = q && q[c];
+                if (!pq) return;
+                if (pq.price != null && (s.price !== pq.price || s.pct !== pq.pct)) { s.price = pq.price; s.pct = pq.pct; changed = true; }
+                if (pq.name && (!s.name || s.name === s.code)) { s.name = pq.name; changed = true; }
+            });
+        }).catch(function () { ui.quotesBusy = false; }) : Promise.resolve();
+        var pHot = needHot ? hotRanks(false).then(function (h) {
+            ui.hotBusy = false;
+            var map = (h && h.map) || {};
+            ui.hotTotal = Object.keys(map).length;
             codes.forEach(function (c) {
                 var s = db.stocks[c];
-                var pq = q[c];
-                if (pq && pq.price != null && (s.price !== pq.price || s.pct !== pq.pct)) {
-                    s.price = pq.price; s.pct = pq.pct; changed = true;
-                }
-                var rk = hot.map && hot.map[c];
                 s.auto = s.auto || {};
-                var newPop = rk ? ('人气 #' + rk) : '人气榜外';
-                if (s.auto.pop !== newPop || s.auto.popRank !== (rk || 0)) {
-                    s.auto.pop = newPop; s.auto.popRank = rk || 0; changed = true;
-                }
+                var rk = map[c] || 0;
+                if (s.auto.popRank !== rk) { s.auto.popRank = rk; s.auto.pop = rk ? ('人气 #' + rk) : ''; changed = true; }
             });
-            ui.quotesBusy = false;
+        }).catch(function () { ui.hotBusy = false; }) : Promise.resolve();
+        Promise.all([pQuote, pHot]).then(function () {
             if (changed) { save(); if (ui.view === 'list' && root) render(root); }
-        }).catch(function () { ui.quotesBusy = false; });
+        });
     }
 
     function refreshAuto(root, s) {
@@ -950,7 +1007,7 @@
         if (!container) return;
         ui.view = 'list';
         ui.calTried = false;
-        try { render(container); } catch (ex) {
+        try { render(container); fillNames(container); } catch (ex) {
             container.innerHTML = '<div class="pp-scroll"><div class="pp-veto" style="margin-top:30px">股票池渲染出错：' +
                 (ex && ex.message ? ex.message : '未知错误') + '<br><br>请点底部「我的」→ 数据备份先导出一份，再反馈这张截图。</div></div>';
             if (window.__YZ_SHOW_ERR__) window.__YZ_SHOW_ERR__(ex && ex.stack ? ex.stack : String(ex), 'pool-render');
@@ -963,6 +1020,7 @@
             var s = stock(code, name);
             if (!s) return false;
             save();
+            if (!s.name || s.name === s.code) resolveName(s, document.getElementById('modPool'));
             if (!existed) {
                 T.toast('已加入候选：' + s.name + '（到股票池补位置/趋势/三价）', 'ok');
                 ui.view = 'edit'; ui.code = s.code;
