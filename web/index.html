@@ -2349,7 +2349,7 @@ var YYZ_TAG_LIST = [
                 newDiv.style.cssText = "width:100%;border:none;";
                 div.appendChild(newDiv);
                 if (typeof window.__renderTopicPage === "function") {
-                    try { window.__renderTopicPage(newDiv); }
+                    try { window.__renderTopicPage(newDiv, true); }
                     catch (e) { newDiv.innerHTML = "<div class='empty-detail'>题材模块出错：" + e.message + "</div>"; }
                 } else {
                     newDiv.innerHTML = "<div class='empty-detail'>题材模块未加载</div>";

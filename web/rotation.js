@@ -352,7 +352,8 @@
                 if (state.mode === x[0]) return;
                 state.mode = x[0]; state.expanded = {};
                 render(root);
-                if (x[0] === 'radar' && R) R.ensureLoaded(false).then(function () { render(root); });
+                if (x[0] === 'radar' && R) R.ensureLoaded(false).then(function () { if (state.mode === 'radar') render(root); });
+                else if (x[0] === 'mine' && (!state.themes.length || state.themes.length !== track().length)) window.__renderRotation(root, false);
             };
             modes.appendChild(b);
         });

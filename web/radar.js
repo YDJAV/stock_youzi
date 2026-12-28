@@ -307,7 +307,10 @@
     /* ---------- 渲染 ---------- */
     function render(container) {
         if (!container) return;
-        container.innerHTML = '';
+        /* 只重绘雷达专属容器，保留外层「我的追踪 / 全市场雷达」切换条 */
+        var host = container.id === 'rdRoot' ? container : container.querySelector('#rdRoot');
+        if (!host) { host = el('div', 'rd-root'); host.id = 'rdRoot'; container.appendChild(host); }
+        host.innerHTML = '';
         var head = el('div', 'rd-head');
         head.innerHTML = '<div class="rd-title">全市场题材雷达 <span class="rd-count">' + state.boards.length + ' 板块</span></div>' +
             '<div class="rd-sub">' + (state.at ? state.at + ' 更新 · ' : '') +
@@ -319,7 +322,7 @@
             ensureLoaded(true).then(function () { render(container); });
             render(container);
         };
-        container.appendChild(head);
+        host.appendChild(head);
 
         var tabs = el('div', 'rd-seg');
         [['lead', '今日领涨'], ['streak', '连涨天数'], ['vol', '放量'], ['zt', '涨停家数']].forEach(function (x) {
@@ -327,28 +330,28 @@
             b.onclick = function () { state.tab = x[0]; state.histTried = false; state.expanded = {}; render(container); };
             tabs.appendChild(b);
         });
-        container.appendChild(tabs);
+        host.appendChild(tabs);
         var kinds = el('div', 'rd-seg sub');
         [['all', '全部'], ['concept', '概念'], ['industry', '行业']].forEach(function (x) {
             var b = el('div', 'rd-segb' + (state.kind === x[0] ? ' on' : ''), x[1]);
             b.onclick = function () { state.kind = x[0]; state.expanded = {}; render(container); };
             kinds.appendChild(b);
         });
-        container.appendChild(kinds);
+        host.appendChild(kinds);
 
         var inp = el('input', 'rd-inp');
         inp.type = 'text'; inp.placeholder = '筛选题材名 / 代码'; inp.value = state.query;
-        inp.oninput = function () { state.query = inp.value; renderList(list, container); };
-        container.appendChild(inp);
+        inp.oninput = function () { state.query = inp.value; renderList(list, host); };
+        host.appendChild(inp);
         var list = el('div', 'rd-list');
-        container.appendChild(list);
-        renderList(list, container);
+        host.appendChild(list);
+        renderList(list, host);
 
         /* 连涨/放量排序需要历史K线，按需拉榜前30，完成后重绘一次 */
         if (!state.histTried && !state.loading && THS.has()) {
             state.histTried = true;
             var codes = rows().slice(0, TOP_N).map(function (r) { return r.code; });
-            loadHist(codes).then(function () { renderList(list, container); }).catch(function () {});
+            loadHist(codes).then(function () { renderList(list, host); }).catch(function () {});
         }
     }
     function renderList(list, container) {

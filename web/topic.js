@@ -380,6 +380,9 @@
     }
 
     /* ---------- 渲染 ---------- */
+    var SUB_MODES = ['rotation', 'pulse', 'hot', 'ladder'];
+    function isSub(m) { return SUB_MODES.indexOf(m) >= 0; }
+
     var state = {
         mode: 'rotation',
         loading: false,
@@ -415,15 +418,8 @@
 
         var refresh = el('button', 'tp-refresh', '刷新');
         refresh.onclick = function () {
-            if (state.mode === 'pulse' || state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') {
-                var extra = root.querySelector('#tpExtra');
-                if (state.mode === 'pulse' && window.__renderPulse) window.__renderPulse(extra, true);
-                else if (state.mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, true);
-                else if (state.mode === 'hot' && window.__renderHot) window.__renderHot(extra, true);
-                else if (state.mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, true);
-            } else {
-                load(root, true);
-            }
+            if (isSub(state.mode)) switchMode(root, state.mode, true);
+            else load(root, true);
         };
         bar.appendChild(refresh);
 
@@ -458,23 +454,23 @@
         }
     }
 
-    function switchMode(root, mode) {
+    function switchMode(root, mode, force) {
         state.mode = mode;
         markSeg(root);
         var extra = root.querySelector('#tpExtra');
         var sum = root.querySelector('#tpSummary');
         var list = root.querySelector('#tpList');
         var foot = root.querySelector('#tpFoot');
-        if (mode === 'pulse' || mode === 'rotation' || mode === 'hot' || mode === 'ladder') {
+        if (isSub(mode)) {
             if (sum) sum.style.display = 'none';
             if (list) list.style.display = 'none';
             if (foot) foot.style.display = 'none';
             if (extra) {
                 extra.style.display = 'block';
-                if (mode === 'pulse' && window.__renderPulse) window.__renderPulse(extra, false);
-                else if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, false);
-                else if (mode === 'hot' && window.__renderHot) window.__renderHot(extra, false);
-                else if (mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, false);
+                if (mode === 'pulse' && window.__renderPulse) window.__renderPulse(extra, !!force);
+                else if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, !!force);
+                else if (mode === 'hot' && window.__renderHot) window.__renderHot(extra, !!force);
+                else if (mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, !!force);
                 else extra.innerHTML = '<div class="tp-hint err">模块未加载</div>';
             }
         } else {
@@ -815,10 +811,10 @@
     }
 
     /* ---------- 对外入口 ---------- */
-    window.__renderTopicPage = function (container) {
+    window.__renderTopicPage = function (container, force) {
         if (!container) return;
         renderShell(container);
-        if (state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') switchMode(container, state.mode);
+        if (isSub(state.mode)) switchMode(container, state.mode, !!force);
         else load(container, false);
     };
 

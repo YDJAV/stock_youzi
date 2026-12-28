@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.18.0';
+    var WEB_VERSION = '1.18.1';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -392,7 +392,7 @@
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
-            '同花顺官方：情绪温度计 · 涨停/炸板/跌停三池 · 连板天梯 · 监管异动与异动解读<br>' +
+            '同花顺官方：情绪温度计 · 涨停/炸板/跌停三池 · 连板天梯 · 监管异动与异动解读 · 全市场题材雷达<br>' +
             '本工具仅供复盘研究，不构成投资建议。'));
         scroll.appendChild(sec3);
     }
