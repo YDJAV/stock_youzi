@@ -1,12 +1,14 @@
 /* ============================================================
-   游资动向 · 情绪温度计 / 同花顺三池 / 监管异动警示 (1.17.0)
+   游资动向 · 情绪温度计 / 同花顺三池 / 监管异动警示 (1.17.1)
    数据：同花顺官方金融数据API（需本机 Key）
+     - calendar/trading-days  交易日历（盘前/凌晨自动定位最近交易日）
      - limit-up-statistics    封板率 / 打开家数 / 各档晋级率 / 精确连板
      - limit-up-pool          涨停池（涨停时间 / 开板次数 / 涨停原因 / 封单额）
      - limit-break-pool       炸板池（首封/末封 / 开板次数 / 换手 / 成交额）
      - limit-down-pool        跌停池（首跌/末跌 / 换手）
      - abnormal-monitor-list  严重异动 / 重点监控
      - anomaly-analysis-list  当日个股异动原因与关键词
+     - meta/tickers/list      全 A 股代码表（补齐异动监控缺失的股票名称）
    本模块只读官方数据，不参与股票池打分；监管警示为红色提示。
    ============================================================ */
 (function () {
@@ -17,6 +19,8 @@
 
     var LS_DATA = 'yz_pulse_data_';
     var LS_SCORE = 'yz_pulse_score_';
+    var LS_CAL = 'yz_pulse_cal_';
+    var LS_NAMES = 'yz_pulse_names_v1';
     var LEVELS = [
         { key: 'ice',  name: '冰点', cls: 'pls-t-ice',  bg: 'pls-bg-ice',  pos: '空仓 / ≤1成',
           tip: '涨停稀疏、亏钱效应明显，等待右侧转强信号，不急于出手。' },
@@ -34,7 +38,7 @@
     var state = {
         date: '', loading: false, error: '', at: '',
         stat: null, up: [], brk: [], down: [], mon: {}, anom: {},
-        poolTab: 'up', filter: '', sortIdx: {}, temp: null, tried: false
+        poolTab: 'up', filter: '', sortIdx: {}, temp: null, tried: false, monAll: false
     };
     var SORTS = {
         up:  [['continue_day_cnt', '连板高→低'], ['seal_money', '封单大→小'], ['limit_up_time', '封板早→晚']],
@@ -57,12 +61,61 @@
         if (n >= 1e4) return (n / 1e4).toFixed(0) + '万';
         return n.toFixed(0);
     }
-    function prevTradeDate() {
-        var d = new Date(Date.now() - 86400000);
-        while (d.getDay() === 0 || d.getDay() === 6) d = new Date(d.getTime() - 86400000);
-        return d.getFullYear() + '-' + T.pad(d.getMonth() + 1) + '-' + T.pad(d.getDate());
+    /* ---------- 交易日口径：盘前 / 凌晨 / 周末自动定位最近交易日 ---------- */
+    function shanghaiNow() {
+        var d = new Date(Date.now() + 8 * 3600000);
+        return {
+            date: d.getUTCFullYear() + '-' + T.pad(d.getUTCMonth() + 1) + '-' + T.pad(d.getUTCDate()),
+            minutes: d.getUTCHours() * 60 + d.getUTCMinutes(),
+            dow: d.getUTCDay()
+        };
     }
-    function targetDate() { return state.date || T.todayKey(); }
+    function shiftDay(dateStr, delta) {
+        var p = String(dateStr).split('-');
+        var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) + delta * 86400000);
+        return d.getUTCFullYear() + '-' + T.pad(d.getUTCMonth() + 1) + '-' + T.pad(d.getUTCDate());
+    }
+    function localPrevTradeDate(from) {
+        var d = shiftDay(from, -1), p, dow;
+        while (true) {
+            p = d.split('-');
+            dow = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+            if (dow !== 0 && dow !== 6) return d;
+            d = shiftDay(d, -1);
+        }
+    }
+    function cachedCal() { return T.readJSON(LS_CAL, null); }
+    function fetchTradeCal() {
+        var now = shanghaiNow(), c = cachedCal();
+        if (c && c.date === now.date && c.days && c.days.length) return Promise.resolve(c.days);
+        if (!THS.has()) return Promise.resolve((c && c.days) || []);
+        return THS.get('/api/a-share/calendar/trading-days', 15000, 0).then(function (d) {
+            var days = ((d && d.item) || []).map(function (x) {
+                return String(x.date || fmtDate(x.date_ms));
+            }).filter(function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }).sort();
+            if (days.length) T.writeJSON(LS_CAL, { date: now.date, days: days });
+            return days;
+        }).catch(function () { return (c && c.days) || []; });
+    }
+    function prevTradeFrom(days, before) {
+        for (var i = (days || []).length - 1; i >= 0; i--) {
+            if (days[i] < before) return days[i];
+        }
+        return localPrevTradeDate(before);
+    }
+    /* 9:15 后取当日（盘中实时），凌晨 / 盘前 / 周末取上一交易日 */
+    function recentTradeDate(days) {
+        var now = shanghaiNow();
+        days = days || (cachedCal() && cachedCal().days) || [];
+        var isTradeDay = days.length ? days.indexOf(now.date) >= 0 : (now.dow !== 0 && now.dow !== 6);
+        if (isTradeDay && now.minutes >= 9 * 60 + 15) return now.date;
+        return prevTradeFrom(days, now.date);
+    }
+    function prevTradeDate() {
+        var days = (cachedCal() && cachedCal().days) || [];
+        return prevTradeFrom(days, recentTradeDate(days));
+    }
+    function targetDate() { return state.date || recentTradeDate(); }
 
     /* ---------- 数据加载（单接口失败降级，不拖垮整体） ---------- */
     function fetchPool(path, date, extra) {
@@ -81,6 +134,25 @@
             }).then(function () { return items.concat(extraItems); });
         });
     }
+    /* 官方异动监控接口的 name 常为空，用全 A 股代码表补齐名称（每日缓存一次） */
+    function loadNameMap() {
+        var c = T.readJSON(LS_NAMES, null), today = shanghaiNow().date;
+        if (c && c.date === today && c.map) return Promise.resolve(c.map);
+        if (!THS.has()) return Promise.resolve({});
+        return THS.get('/api/meta/tickers/list?asset_type=a-share&limit=10000&offset=0', 20000, 0).then(function (d) {
+            var items = (d && d.item) || [], map = {};
+            items.forEach(function (x) { if (x.ticker && x.name) map[String(x.ticker)] = String(x.name); });
+            if (items.length >= 10000) {
+                return THS.get('/api/meta/tickers/list?asset_type=a-share&limit=10000&offset=10000', 20000, 0)
+                    .then(function (d2) {
+                        ((d2 && d2.item) || []).forEach(function (x) { if (x.ticker && x.name) map[String(x.ticker)] = String(x.name); });
+                        return map;
+                    }).catch(function () { return map; });
+            }
+            if (Object.keys(map).length) T.writeJSON(LS_NAMES, { date: today, map: map });
+            return map;
+        }).catch(function () { return {}; });
+    }
     function fetchMonitors() {
         var out = {}, all = [];
         function page(st, pn) {
@@ -91,24 +163,27 @@
                     if (st === 'current' && pg.has_next && pn < 5) return page(st, pn + 1);
                 }).catch(function () {});
         }
-        return page('current', 1).then(function () { return page('history', 1); }).then(function () {
-            var todayMs = Date.now();
-            all.forEach(function (x) {
-                var code = codeOf(x && x.thscode);
-                if (!code) return;
-                if (x.end_date_ms && Number(x.end_date_ms) < todayMs) return;  /* 已结束的历史监控不提示 */
-                var severe = Number(x.monitor_type) === 1 || Number(x.monitor_type) === 2 || /严重异动/.test(String(x.monitor_label || ''));
-                var cur = out[code];
-                if (!cur || (severe && cur.level !== 'severe')) {
-                    out[code] = {
-                        level: severe ? 'severe' : 'watch',
-                        label: severe ? '严重异动' : '重点监控',
-                        start: fmtDate(x.start_date_ms), end: fmtDate(x.end_date_ms)
-                    };
-                }
+        return Promise.all([page('current', 1).then(function () { return page('history', 1); }), loadNameMap()])
+            .then(function (r) {
+                var nameMap = r[1] || {};
+                var todayMs = Date.now();
+                all.forEach(function (x) {
+                    var code = codeOf(x && x.thscode);
+                    if (!code) return;
+                    if (x.end_date_ms && Number(x.end_date_ms) < todayMs) return;  /* 已结束的历史监控不提示 */
+                    var severe = Number(x.monitor_type) === 1 || Number(x.monitor_type) === 2 || /严重异动/.test(String(x.monitor_label || ''));
+                    var cur = out[code], nm = String((x && x.name) || nameMap[code] || '');
+                    if (!cur || (severe && cur.level !== 'severe')) {
+                        out[code] = {
+                            level: severe ? 'severe' : 'watch',
+                            label: severe ? '严重异动' : '重点监控',
+                            name: nm || (cur && cur.name) || '',
+                            start: fmtDate(x.start_date_ms), end: fmtDate(x.end_date_ms)
+                        };
+                    } else if (nm && !cur.name) cur.name = nm;
+                });
+                return out;
             });
-            return out;
-        });
     }
     function fetchAnomalies() {
         return THS.get('/api/a-share/special-data/anomaly-analysis-list', 18000).then(function (d) {
@@ -132,59 +207,83 @@
             state.tried = true;
             return Promise.reject(new Error('情绪温度计与三池走同花顺官方数据，需要先在「我的 → 数据源」里填 Key'));
         }
-        var d = targetDate();
-        var ck = LS_DATA + d;
-        if (!force) {
-            var c = T.readJSON(ck, null);
-            if (c && c.stat) {
-                state.stat = c.stat; state.up = c.up || []; state.brk = c.brk || []; state.down = c.down || [];
-                state.mon = c.mon || {}; state.anom = c.anom || {}; state.at = c.at || '';
-                state.error = ''; state.loading = false; state.tried = true;
+        return fetchTradeCal().then(function () {
+            var d = targetDate();
+            var ck = LS_DATA + d;
+            if (!force) {
+                var c = T.readJSON(ck, null);
+                if (c && c.v === '1.17.1' && (c.stat || c.up || c.brk || c.down)) {
+                    state.stat = c.stat; state.up = c.up || []; state.brk = c.brk || []; state.down = c.down || [];
+                    state.mon = c.mon || {}; state.anom = c.anom || {}; state.at = c.at || '';
+                    state.error = ''; state.loading = false; state.tried = true;
+                    var cm = {};
+                    state.up.concat(state.brk, state.down).forEach(function (x) {
+                        var cc = codeOf(x && (x.ticker || x.thscode));
+                        if (cc && x.name) cm[cc] = String(x.name);
+                    });
+                    Object.keys(state.mon).forEach(function (cc) {
+                        if (!state.mon[cc].name && cm[cc]) state.mon[cc].name = cm[cc];
+                    });
+                    state.temp = calcTemp(state.stat, { up: state.up, brk: state.brk, down: state.down }, d);
+                    return;
+                }
+            }
+            state.loading = true; state.error = ''; state.tried = true;
+            if (onProgress) onProgress();
+            var isCurrent = (d === recentTradeDate());
+            var jobs = [
+                THS.get('/api/a-share/special-data/limit-up-statistics?date=' + encodeURIComponent(d), 15000).catch(function () { return null; }),
+                fetchPool('/api/a-share/special-data/limit-up-pool', d, '&sort_field=continue_day_cnt&sort_dir=desc').catch(function () { return []; }),
+                fetchPool('/api/a-share/special-data/limit-break-pool', d, '&sort_field=open_times&sort_dir=desc').catch(function () { return []; }),
+                fetchPool('/api/a-share/special-data/limit-down-pool', d, '&sort_field=last_limit_time&sort_dir=desc').catch(function () { return []; }),
+                isCurrent ? fetchMonitors() : Promise.resolve(state.mon || {}),
+                isCurrent ? fetchAnomalies() : Promise.resolve(state.anom || {})
+            ];
+            return Promise.all(jobs).then(function (r) {
+                state.stat = r[0]; state.up = r[1] || []; state.brk = r[2] || []; state.down = r[3] || [];
+                state.mon = r[4] || {}; state.anom = r[5] || {};
+                /* 代码表接口不可用时，用三池名称兜底补齐监管名单 */
+                var localNm = {};
+                state.up.concat(state.brk, state.down).forEach(function (x) {
+                    var c = codeOf(x && (x.ticker || x.thscode));
+                    if (c && x.name) localNm[c] = String(x.name);
+                });
+                Object.keys(state.mon).forEach(function (c) {
+                    if (!state.mon[c].name && localNm[c]) state.mon[c].name = localNm[c];
+                });
+                if (!state.stat && !state.up.length && !state.brk.length && !state.down.length) {
+                    throw new Error('交易日 ' + d + ' 的官方情绪/三池接口全部返回为空，请检查 Key 权限或稍后重试');
+                }
+                var now = new Date();
+                state.at = T.pad(now.getHours()) + ':' + T.pad(now.getMinutes());
+                state.error = '';
                 state.temp = calcTemp(state.stat, { up: state.up, brk: state.brk, down: state.down }, d);
-                return Promise.resolve();
-            }
-        }
-        state.loading = true; state.error = ''; state.tried = true;
-        if (onProgress) onProgress();
-        var isToday = (d === T.todayKey());
-        var jobs = [
-            THS.get('/api/a-share/special-data/limit-up-statistics?date=' + encodeURIComponent(d), 15000).catch(function () { return null; }),
-            fetchPool('/api/a-share/special-data/limit-up-pool', d, '&sort_field=continue_day_cnt&sort_dir=desc').catch(function () { return []; }),
-            fetchPool('/api/a-share/special-data/limit-break-pool', d, '&sort_field=open_times&sort_dir=desc').catch(function () { return []; }),
-            fetchPool('/api/a-share/special-data/limit-down-pool', d, '&sort_field=last_limit_time&sort_dir=desc').catch(function () { return []; }),
-            isToday ? fetchMonitors() : Promise.resolve({}),
-            isToday ? fetchAnomalies() : Promise.resolve({})
-        ];
-        return Promise.all(jobs).then(function (r) {
-            state.stat = r[0]; state.up = r[1] || []; state.brk = r[2] || []; state.down = r[3] || [];
-            state.mon = r[4] || {}; state.anom = r[5] || {};
-            if (!state.stat && !state.up.length && !state.brk.length && !state.down.length) {
-                throw new Error('官方情绪/三池接口全部返回为空，请检查 Key 权限或稍后重试');
-            }
-            state.at = T.pad(new Date().getHours()) + ':' + T.pad(new Date().getMinutes());
-            state.error = '';
-            state.temp = calcTemp(state.stat, { up: state.up, brk: state.brk, down: state.down }, d);
-            T.writeJSON(ck, {
-                stat: state.stat, up: state.up, brk: state.brk, down: state.down,
-                mon: state.mon, anom: state.anom, at: state.at
+                T.writeJSON(ck, {
+                    v: '1.17.1', stat: state.stat, up: state.up, brk: state.brk, down: state.down,
+                    mon: state.mon, anom: state.anom, at: state.at
+                });
+                T.writeJSON(LS_SCORE + d, { score: state.temp.score, at: state.at });
+                state.loading = false;
+                notifyViews();
+            }, function (e) {
+                state.loading = false;
+                state.error = '情绪数据加载失败：' + (e && e.message ? e.message : '网络异常');
+                throw e;
             });
-            T.writeJSON(LS_SCORE + d, { score: state.temp.score, at: state.at });
-            state.loading = false;
-            notifyViews();
-        }, function (e) {
-            state.loading = false;
-            state.error = '情绪数据加载失败：' + (e && e.message ? e.message : '网络异常');
-            throw e;
         });
     }
 
     /* ---------- 情绪温度算法 ---------- */
     function calcTemp(st, pools, d) {
-        var seal = (st && st.seal_rate != null) ? Number(st.seal_rate) : null;
-        var up = (st && st.limit_up_stock_count != null) ? Number(st.limit_up_stock_count) : (pools.up ? pools.up.length : 0);
-        var opened = (st && st.open_stock_count != null) ? Number(st.open_stock_count) : (pools.brk ? pools.brk.length : 0);
+        var stUp = (st && st.limit_up_stock_count != null) ? Number(st.limit_up_stock_count) : 0;
+        var stOpen = (st && st.open_stock_count != null) ? Number(st.open_stock_count) : 0;
+        var up = stUp > 0 ? stUp : (pools.up ? pools.up.length : 0);
+        var opened = stOpen > 0 ? stOpen : (pools.brk ? pools.brk.length : 0);
         var down = pools.down ? pools.down.length : 0;
-        var brk = pools.brk ? pools.brk.length : 0;
+        var brk = pools.brk && pools.brk.length ? pools.brk.length : opened;
+        /* 统计接口当日未就绪时，用三池反推封板率，避免显示 0 / — */
+        var seal = (st && st.seal_rate != null && Number(st.seal_rate) > 0) ? Number(st.seal_rate)
+            : ((up + brk) > 0 ? up / (up + brk) : null);
         var maxB = 0;
         if (st && st.exact_boards && st.exact_boards.length) {
             st.exact_boards.forEach(function (x) { maxB = Math.max(maxB, Number(x.board_num) || 0); });
@@ -345,6 +444,9 @@
             box.appendChild(row);
         });
         sec.appendChild(box);
+        if ((!st || !st.limit_up_stock_count) && state.up.length) {
+            sec.appendChild(el('div', 'pls-exact', '提示：官方涨停强度统计该日尚未就绪，晋级率暂不可用；温度与涨停/炸板/跌停家数已按三池口径计算。'));
+        }
         if (st && st.exact_boards && st.exact_boards.length) {
             var ex = st.exact_boards.slice().sort(function (a, b) { return (Number(b.board_num) || 0) - (Number(a.board_num) || 0); })
                 .map(function (x) { return x.board_num + '板 ' + x.stock_count + '家'; }).join(' · ');
@@ -361,15 +463,24 @@
         sec.appendChild(el('div', 'pls-sect-t', '监管异动监控 <i>严重异动 ' + sev + ' · 重点监控 ' + (arr.length - sev) + '</i>'));
         var box = el('div', 'pls-mon');
         if (!arr.length) box.appendChild(el('div', 'pls-mon-empty', '当前无严重异动 / 重点监控标的（异动原因与监控名单仅当日有效）'));
-        else arr.slice(0, 10).forEach(function (m) {
-            var code = null;
-            Object.keys(state.mon).forEach(function (k) { if (state.mon[k] === m && !code) code = k; });
-            var it = el('div', 'pls-mon-i');
-            it.innerHTML = alertBadge(code) + '<b>' + esc(code) + '</b><span>' +
-                esc((m.start || '') + (m.end ? ' ~ ' + m.end : ' 起')) + '</span>';
-            it.onclick = function () { if (window.__showKline) window.__showKline(code, code); };
-            box.appendChild(it);
-        });
+        else {
+            var shown = state.monAll ? arr : arr.slice(0, 10);
+            shown.forEach(function (m) {
+                var code = null;
+                Object.keys(state.mon).forEach(function (k) { if (state.mon[k] === m && !code) code = k; });
+                var it = el('div', 'pls-mon-i');
+                it.innerHTML = alertBadge(code) + '<b class="pls-mon-nm">' + esc(m.name || code) + '</b>' +
+                    (m.name ? '<span class="pls-mon-cd">' + esc(code) + '</span>' : '') +
+                    '<span class="pls-mon-dt">' + esc((m.start || '') + (m.end ? ' ~ ' + m.end : ' 起')) + '</span>';
+                it.onclick = function () { if (window.__showKline) window.__showKline(code, m.name || code); };
+                box.appendChild(it);
+            });
+            if (arr.length > 10) {
+                var more = el('div', 'pls-mon-more', state.monAll ? '收起' : '展开全部 ' + arr.length + ' 只');
+                more.onclick = function () { state.monAll = !state.monAll; render(root); };
+                box.appendChild(more);
+            }
+        }
         sec.appendChild(box);
         root.appendChild(sec);
     }
@@ -434,7 +545,7 @@
                     if (s.is_st) tags += '<span class="pls-tag st">ST</span>';
                     if (s.is_new) tags += '<span class="pls-tag tm">新股</span>';
                     sub = '封板 ' + (s.limit_up_time || '—') + ' · 开板 ' + (s.open_times == null ? '—' : s.open_times) + ' 次' +
-                        (reason ? ' · ' + esc(reason) : '');
+                        (reason ? ' · ' + esc(reason.slice(0, 32)) : '');
                     rightSub = '封单 ' + fmtMoney(s.seal_money);
                 } else if (state.poolTab === 'brk') {
                     sub = '首封 ' + (s.first_seal_time || '—') + ' · 末封 ' + (s.last_seal_time || '—') +
@@ -477,10 +588,11 @@
         root.innerHTML = '';
         var wrap = el('div', 'pls-wrap');
         var head = el('div', 'pls-head');
+        var showDate = (state.stat && state.stat.trade_date) ? state.stat.trade_date : targetDate();
         head.innerHTML = '<div class="pls-title">情绪温度计 <span>同花顺官方</span></div>' +
-            '<div class="pls-date">数据日 ' + (state.date || T.todayKey()) + (state.at ? ' · ' + state.at : '') + '</div>';
+            '<div class="pls-date">数据日 ' + showDate + (state.at ? ' · ' + state.at : '') + '</div>';
         var dateBtns = el('div', 'pls-seg');
-        [['', '今日'], [prevTradeDate(), '上一交易日']].forEach(function (x) {
+        [['', '最近交易日'], [prevTradeDate(), '上一交易日']].forEach(function (x) {
             var b = el('div', 'pls-segb' + ((state.date || '') === x[0] ? ' on' : ''), x[1]);
             b.onclick = function () {
                 if ((state.date || '') === x[0] || state.loading) return;
@@ -539,11 +651,12 @@
         monitorCount: function () { return Object.keys(state.mon).length; },
         anomalyCount: function () { return Object.keys(state.anom).length; },
         diag: function () {
+            var td = recentTradeDate(), dms = dateMs(td);
             return Promise.all([
-                THS.get('/api/a-share/special-data/limit-up-statistics', 15000, 0).then(function (d) { return '涨停 ' + ((d && d.limit_up_stock_count) || 0) + ' 只 · 封板率 ' + (d && d.seal_rate != null ? Math.round(d.seal_rate * 100) + '%' : '—'); }),
-                THS.get('/api/a-share/special-data/limit-up-pool?page=1&size=5', 15000, 0).then(function (d) { return ((d && d.item) || []).length + ' / ' + ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
-                THS.get('/api/a-share/special-data/limit-break-pool?page=1&size=5', 15000, 0).then(function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
-                THS.get('/api/a-share/special-data/limit-down-pool?page=1&size=5', 15000, 0).then(function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
+                THS.get('/api/a-share/special-data/limit-up-statistics?date=' + encodeURIComponent(td), 15000, 0).then(function (d) { return '涨停 ' + ((d && d.limit_up_stock_count) || 0) + ' 只 · 封板率 ' + (d && d.seal_rate != null ? Math.round(d.seal_rate * 100) + '%' : '—'); }),
+                THS.get('/api/a-share/special-data/limit-up-pool?date_ms=' + dms + '&page=1&size=5', 15000, 0).then(function (d) { return ((d && d.item) || []).length + ' / ' + ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
+                THS.get('/api/a-share/special-data/limit-break-pool?date_ms=' + dms + '&page=1&size=5', 15000, 0).then(function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
+                THS.get('/api/a-share/special-data/limit-down-pool?date_ms=' + dms + '&page=1&size=5', 15000, 0).then(function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 条'; }),
                 THS.get('/api/a-share/special-data/abnormal-monitor-list?state=current&page=1&size=30', 15000, 0).then(function (d) { return ((d && d.item) || []).length + ' 条'; }),
                 THS.get('/api/a-share/special-data/anomaly-analysis-list', 15000, 0).then(function (d) { return ((d && d.item) || []).length + ' 条'; })
             ]);

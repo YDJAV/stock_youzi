@@ -404,7 +404,7 @@
 
         var bar = el('div', 'tp-bar');
         var modes = [
-            ['pulse', '情绪'], ['rotation', '轮动'], ['hot', '人气'], ['ladder', '连板天梯']
+            ['rotation', '轮动'], ['pulse', '情绪'], ['hot', '人气'], ['ladder', '连板天梯']
         ];
         modes.forEach(function (m) {
             var b = el('button', 'tp-seg-btn', m[1]);

@@ -52,8 +52,11 @@
 .pls-mon { background: #101010; border: 1px solid #2b1616; border-radius: 8px; padding: 7px 9px; }
 .pls-mon-i { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid #1c1c1c; font-size: 11.5px; }
 .pls-mon-i:last-child { border-bottom: 0; }
-.pls-mon-i b { color: #e8e8e8; }
+.pls-mon-i b.pls-mon-nm { color: #e8e8e8; font-weight: bold; white-space: nowrap; }
 .pls-mon-i span { color: #8a8a8a; font-size: 10.5px; }
+.pls-mon-i .pls-mon-cd { color: #707070; font-size: 10px; flex: 0 0 auto; }
+.pls-mon-i .pls-mon-dt { margin-left: auto; white-space: nowrap; font-size: 10px; }
+.pls-mon-more { text-align: center; padding: 6px 0 2px; font-size: 11px; color: #ffb74d; border-top: 1px solid #1c1c1c; margin-top: 4px; }
 .pls-mon-empty { font-size: 11px; color: #6f6f6f; padding: 4px 0; }
 
 /* ---------- 三池切换与列表 ---------- */
@@ -68,7 +71,7 @@
 .pls-row { display: flex; align-items: center; gap: 8px; padding: 9px 9px; border-bottom: 1px solid #1b1b1b; min-height: 46px; }
 .pls-row:last-child { border-bottom: 0; }
 .pls-row:active { background: #161616; }
-.pls-main { flex: 1; min-width: 0; }
+.pls-main { flex: 1 1 0; min-width: 0; overflow: hidden; }
 .pls-r1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pls-nm { font-size: 13px; font-weight: bold; color: #ececec; }
 .pls-cd { font-size: 10.5px; color: #707070; }
@@ -76,12 +79,12 @@
 .pls-tag.lb { background: #3a1414; color: #ff8a80; border: 1px solid #6b2525; }
 .pls-tag.st { background: #2a2410; color: #ffd54f; border: 1px solid #5a4d1c; }
 .pls-tag.tm { background: #141c2a; color: #90caf9; border: 1px solid #263954; }
-.pls-r2 { margin-top: 3px; font-size: 10.5px; color: #8a8a8a; line-height: 1.5; word-break: break-all; }
+.pls-r2 { margin-top: 3px; font-size: 10.5px; color: #8a8a8a; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pls-r2 .up { color: #ef5350; } .pls-r2 .dn { color: #26a69a; }
-.pls-right { flex: 0 0 auto; text-align: right; min-width: 58px; }
-.pls-pct { font-size: 13px; font-weight: bold; }
+.pls-right { flex: 0 0 74px; min-width: 0; text-align: right; align-self: flex-start; }
+.pls-pct { font-size: 13px; font-weight: bold; white-space: nowrap; }
 .pls-pct.up { color: #ef5350; } .pls-pct.down { color: #26a69a; }
-.pls-sub { font-size: 10px; color: #777; margin-top: 2px; }
+.pls-sub { font-size: 10px; color: #777; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pls-add { flex: 0 0 auto; padding: 4px 7px; font-size: 10.5px; color: #ffb74d; border: 1px solid #4a3a18; border-radius: 6px; background: #171207; }
 .pls-add.done { color: #777; border-color: #262626; background: #101010; }
 .pls-reason { margin-top: 3px; font-size: 10.5px; color: #9e9e9e; background: #141414; border-left: 2px solid #4a3a18; padding: 3px 6px; line-height: 1.5; }
