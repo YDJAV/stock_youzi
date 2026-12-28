@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.16.4';
+    var WEB_VERSION = '1.16.5';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -374,7 +374,7 @@
         sec3.appendChild(el('div', 'mine-sec-t', '关于'));
         var poolN = window.__YZ_POOL__ ? Object.keys(window.__YZ_POOL__.data().stocks).length : 0;
         sec3.appendChild(el('div', 'mine-about',
-            '游资动向 iOS · 网页资源 ' + WEB_VERSION + '<br>' +
+            '复盘助手 · 网页资源 ' + WEB_VERSION + '<br>' +
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
@@ -401,7 +401,7 @@
             if (navigator.share && window.File) {
                 var f = new File([text], fname, { type: 'application/json' });
                 if (navigator.canShare && navigator.canShare({ files: [f] })) {
-                    navigator.share({ files: [f], title: '游资动向数据备份' }).catch(function () { download(text, fname); });
+                    navigator.share({ files: [f], title: '复盘助手数据备份' }).catch(function () { download(text, fname); });
                     return;
                 }
             }
