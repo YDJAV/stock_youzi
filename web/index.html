@@ -264,26 +264,36 @@
             top: 0;
             z-index: 8;
             display: flex;
-            gap: 3px;
-            padding: 6px 5px 5px;
+            gap: 7px;
+            padding: 8px 10px 7px;
             background: #000;
             border-bottom: 1px solid #1e1e1e;
             overflow-x: auto;
+            overflow-y: hidden;
             -webkit-overflow-scrolling: touch;
+            scroll-behavior: smooth;
+            scroll-snap-type: x proximity;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
         }
         .mk-tabs::-webkit-scrollbar { height: 0; }
         .mk-tab {
             flex: 0 0 auto;
-            padding: 5px 6px;
-            font-size: 11.5px;
-            line-height: 1.2;
-            color: #9a9a9a;
+            padding: 11px 18px;
+            font-size: 14.5px;
+            line-height: 1.25;
+            min-height: 46px;
+            display: flex;
+            align-items: center;
+            color: #a2a2a2;
             background: #0d0d0d;
             border: 1px solid #262626;
-            border-radius: 6px;
+            border-radius: 9px;
             white-space: nowrap;
+            scroll-snap-align: center;
         }
-        .mk-tab b { font-weight: normal; font-size: 9.5px; color: #6e6e6e; margin-left: 2px; }
+        .mk-tab b { font-weight: normal; font-size: 11px; color: #7a7a7a; margin-left: 4px; }
         .mk-tab.on { background: #241c07; border-color: #6b5416; color: #ffd54f; }
         .mk-tab.on b { color: #b9973f; }
         .mk-body { padding-bottom: 8px; }
@@ -2432,6 +2442,18 @@ var YYZ_TAG_LIST = [
                 curMk = mkName;
                 for (var p in panes) panes[p].classList.toggle("on", p === mkName);
                 for (var b in btns) btns[b].classList.toggle("on", b === mkName);
+                /* 把当前标签滚到中间，方便继续左右滑 */
+                var cur = btns[mkName];
+                if (cur) {
+                    var tr = tabs.getBoundingClientRect();
+                    var br = cur.getBoundingClientRect();
+                    var left = tabs.scrollLeft + (br.left - tr.left) - (tabs.clientWidth - br.width) / 2;
+                    if (left < 0) left = 0;
+                    var maxL = tabs.scrollWidth - tabs.clientWidth;
+                    if (left > maxL) left = maxL;
+                    try { tabs.scrollTo({ left: left, behavior: 'smooth' }); }
+                    catch (e) { tabs.scrollLeft = left; }
+                }
                 try { localStorage.setItem("yz_lhb_mkt", mkName); } catch (e) {}
             }
 
