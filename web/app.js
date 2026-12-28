@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.17.2';
+    var WEB_VERSION = '1.18.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -212,7 +212,7 @@
                 var rm = [];
                 for (var i = 0; i < localStorage.length; i++) {
                     var k = localStorage.key(i);
-                    if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || /^yz_rot_rank_/.test(k) || /^yz_pulse_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
+                    if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || /^yz_rot_rank_/.test(k) || /^yz_pulse_/.test(k) || /^yz_radar_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
                 }
                 rm.forEach(function (k) { localStorage.removeItem(k); });
                 T.toast('已清空 ' + rm.length + ' 项缓存');
@@ -306,7 +306,7 @@
             dRun.textContent = '自检中…';
             var THS = window.__YZ_THS__;
             var rMod = diagRow('网页模块');
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__YZ_RADAR__': '题材雷达', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length) rMod.bad('缺少：' + miss.join('/') + '（请完全退出App重开）');
@@ -346,6 +346,10 @@
                     var end = Date.now();
                     return THS.get('/api/a-share-index/prices/historical?thscode=885517.TI&interval=1d&start=' + (end - 40 * 86400000) + '&end=' + end, 15000, 0);
                 }, function (d) { return ((d && d.item) || []).length + ' 根'; });
+                if (window.__YZ_RADAR__) {
+                    step('官方题材雷达', function () { return window.__YZ_RADAR__.diag(); },
+                        function (r) { return (r || []).join(' · '); });
+                }
             }
             step('官方连板天梯', function () {
                 return THS.get('/api/a-share/special-data/limit-up-ladder', 20000);
@@ -491,7 +495,7 @@
         setModule(def);
         /* 资源自检：热更新若只写入一部分，这里能立刻看出来而不是静默空白 */
         setTimeout(function () {
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__YZ_RADAR__': '题材雷达', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length && T && T.toast) T.toast('资源不完整（' + miss.join('/') + '），请完全退出App再打开以补全更新', 'err');

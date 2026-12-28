@@ -1,8 +1,11 @@
 /* ============================================================
-   游资动向 · 题材轮动矩阵
+   游资动向 · 题材轮动矩阵 (1.18.0)
    我的追踪：自己指定要盯的题材（机器人概念 / 旅游及酒店 …）
-   热力矩阵：行=题材，列=近12交易日（红涨绿跌）
+   热力矩阵：行=题材，列=近12/20/30交易日（红涨绿跌）
    节奏卡：连调天数 vs 自身60日主升间隔均值 → 轮动窗口
+   ① 涨停/龙虎归属改由 radar.js 用同花顺反查真实题材（不再靠东财概念名匹配）
+   ② 相对强弱（减概念涨幅中位数）+ 量能倍数（20日均量）参与回流确认与间隔计算
+   ③ 全市场题材雷达（radar.js）作为第二个子页签
    数据源：同花顺官方金融数据API（概念/行业指数清单 + 指数日K，需本地Key）
            未配置Key时回退东财板块接口
    ============================================================ */
@@ -19,7 +22,7 @@
     var LS_MODE = 'yz_rot_mode';
     var LS_TRACK = 'yz_rot_track';
     var LS_THS_BOARDS = 'yz_ths_boards_v1';
-    var DISPLAY_DAYS = 12;
+    var R = window.__YZ_RADAR__;
 
     /* 一次性迁移：默认进入「我的追踪」 */
     if (!T.readJSON('yz_rot_mig2', false)) {
@@ -29,12 +32,13 @@
 
     var state = {
         themes: [], loading: false, error: '', updatedAt: '', expanded: {}, progress: '',
-        mode: 'mine',
+        mode: 'mine', days: 12,
         picker: false, query: '', boards: [], boardsLoading: false, boardsErr: '', boardsTried: false
     };
 
     function el(tag, cls, html) { var d = document.createElement(tag); if (cls) d.className = cls; if (html != null) d.innerHTML = html; return d; }
     function keyOf(t) { return t.src + ':' + t.code; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
 
     /* ---------- 同花顺官方接口 ---------- */
     function thsKey() { return String(T.readJSON('yz_ths_key', '') || '').trim(); }
@@ -173,7 +177,10 @@
                 var bars = [], prev = null;
                 (g.item || []).forEach(function (b) {
                     var c = Number(b.close_price);
-                    if (prev != null && prev > 0) bars.push({ date: msToDate(b.date_ms), close: c, pct: (c / prev - 1) * 100 });
+                    if (prev != null && prev > 0) bars.push({
+                        date: msToDate(b.date_ms), close: c, pct: (c / prev - 1) * 100,
+                        turnover: Number(b.turnover) || 0
+                    });
                     prev = c;
                 });
                 if (bars.length) out[g.thscode] = bars;
@@ -191,20 +198,40 @@
         }).catch(function () { return null; });
     }
 
-    function analyze(bars) {
+    /* 取 win 中第 k 根之前的 n 根成交额均值（用于量能确认） */
+    function avgTurnover(win, k, n) {
+        var a = win.slice(Math.max(0, k - n), k), s = 0, c = 0;
+        a.forEach(function (b) { if (b && b.turnover > 0) { s += b.turnover; c++; } });
+        return c ? s / c : 0;
+    }
+    function analyze(bars, ctx) {
+        ctx = ctx || {};
         var n = bars.length, last = bars[n - 1], todayPct = last.pct;
         var consecNeg = 0;
         for (var i = n - 1; i >= 0 && bars[i].pct < 0; i--) consecNeg++;
         var negBefore = 0;
         for (var j = n - 2; j >= 0 && bars[j].pct < 0; j--) negBefore++;
         var win = bars.slice(Math.max(0, n - 60)), mainIdx = [];
-        win.forEach(function (b, k) { if (b.pct >= 2) mainIdx.push(k); });
+        win.forEach(function (b, k) {
+            var up = b.pct >= 2;
+            /* 明显缩量的阳线不算「主升日」，避免普涨日 / 无量反弹把主升间隔算短 */
+            if (up && b.turnover > 0) {
+                var base = avgTurnover(win, k, 20);
+                if (base > 0 && b.turnover < base * 0.8) up = false;
+            }
+            if (up) mainIdx.push(k);
+        });
         var gaps = [];
         for (var k = 1; k < mainIdx.length; k++) gaps.push(mainIdx[k] - mainIdx[k - 1]);
         var avgInterval = gaps.length ? gaps.reduce(function (a, b) { return a + b; }, 0) / gaps.length : 5;
         var threshold = Math.max(2, Math.round(avgInterval * 0.8));
+        var base20 = avgTurnover(bars, n - 1, 20);
+        var volRatio = (base20 > 0 && last.turnover > 0) ? last.turnover / base20 : null;
+        var medPct = (ctx.rs == null) ? null : ctx.rs;
+        var rs = (medPct == null) ? null : todayPct - medPct;
         var st, cls;
-        if (todayPct >= 2) { st = '主升中'; cls = 'rot-s-up'; }
+        if (todayPct >= 2 && (rs == null || rs > 0)) { st = '主升中'; cls = 'rot-s-up'; }
+        else if (todayPct >= 2) { st = '普涨跟涨'; cls = 'rot-s-mid'; }
         else if (todayPct > 0 && negBefore >= 2) { st = '回流首日'; cls = 'rot-s-back'; }
         else if (consecNeg >= threshold) { st = '轮动窗口'; cls = 'rot-s-window'; }
         else if (consecNeg === 0) { st = '分歧'; cls = 'rot-s-mid'; }
@@ -212,7 +239,8 @@
         return {
             todayPct: todayPct, consecNeg: consecNeg, negBefore: negBefore,
             avgInterval: avgInterval, threshold: threshold, state: st, stateCls: cls,
-            last12: bars.slice(-DISPLAY_DAYS), bars: bars
+            volRatio: volRatio, rs: rs, medPct: medPct,
+            lastD: bars.slice(-state.days), bars: bars
         };
     }
 
@@ -231,11 +259,16 @@
         if (!themes.length) { state.themes = []; state.loading = false; state.progress = ''; return Promise.resolve(); }
 
         var metaP = T.loadConceptMeta().catch(function () { return T.readJSON('yz_concept_meta_v2', {}) || {}; });
+        /* 雷达：全市场快照 + 题材↔涨停/龙虎反查（失败不拖垮轮动矩阵） */
+        var radarP = R ? R.ensureLoaded(false).catch(function () {}) : Promise.resolve();
 
-        return metaP.then(function (meta) {
+        return Promise.all([metaP, radarP]).then(function (mr) {
+            var meta = mr[0] || {};
             var cacheKey = LS_ROTK + today;
             var cache = force ? null : T.readJSON(cacheKey, null);
-            var kmap = (cache && cache.kmap) || {};
+            /* 缓存带 v2 + 30 分钟过期：盘中不再一整天显示旧数据 */
+            var valid = cache && cache.v === 2 && cache.at && (Date.now() - cache.at < 30 * 60 * 1000);
+            var kmap = valid ? (cache.kmap || {}) : {};
             var todo = themes.filter(function (t) { return !kmap[keyOf(t)]; });
             var thsTodo = todo.filter(function (t) { return t.src === 'ths'; });
             var emTodo = todo.filter(function (t) { return t.src !== 'ths'; });
@@ -253,17 +286,22 @@
             });
 
             return Promise.all([pThs, pEm]).then(function () {
-                T.writeJSON(cacheKey, { kmap: kmap });
+                T.writeJSON(cacheKey, { v: 2, at: Date.now(), kmap: kmap });
+                var medPct = R ? R.medPct() : null;
                 var result = [];
                 themes.forEach(function (t) {
                     var bars = kmap[keyOf(t)];
                     if (!bars || bars.length < 5) return;
-                    var a = analyze(bars);
+                    var a = analyze(bars, { rs: medPct });
                     a.name = t.name; a.code = t.code; a.src = t.src; a.kind = t.kind;
                     a.tracked = inTrack(t.code);
-                    a.todayCount = conceptCount(snapToday, t.name, stockMap);
+                    /* 同花顺题材改用反查的真实归属；东财题材仍用概念名匹配 */
+                    var st = (t.src === 'ths' && R) ? R.boardStats(t.code) : null;
+                    a.official = !!(t.src === 'ths' && R && R.codeBoards && Object.keys(R.codeBoards()).length);
+                    a.todayCount = st ? st.zt : conceptCount(snapToday, t.name, stockMap);
                     a.yestCount = conceptCount(snapYest, t.name, stockMap);
-                    a.todayNet = conceptNet(snapToday, t.name, stockMap);
+                    a.todayNet = st ? st.net : conceptNet(snapToday, t.name, stockMap);
+                    a.ladder = (t.src === 'ths' && R) ? R.ztLadder(t.code) : [];
                     a.snaps = snaps; a.stockMap = stockMap;
                     result.push(a);
                 });
@@ -307,6 +345,24 @@
             '<div class="rot-sub">' + (state.updatedAt ? state.updatedAt + ' 更新 · ' : '') + sub + '</div>';
         root.appendChild(head);
 
+        var modes = el('div', 'rot-modes');
+        [['mine', '我的追踪'], ['radar', '全市场雷达']].forEach(function (x) {
+            var b = el('div', 'rd-segb' + (state.mode === x[0] ? ' on' : ''), x[1]);
+            b.onclick = function () {
+                if (state.mode === x[0]) return;
+                state.mode = x[0]; state.expanded = {};
+                render(root);
+                if (x[0] === 'radar' && R) R.ensureLoaded(false).then(function () { render(root); });
+            };
+            modes.appendChild(b);
+        });
+        root.appendChild(modes);
+        if (state.mode === 'radar') {
+            if (R) R.render(root);
+            else root.appendChild(el('div', 'rd-empty', '雷达模块未加载，检查热更新文件是否完整'));
+            return;
+        }
+
         renderTrackBar(root);
 
         var msg = el('div', 'rot-msg');
@@ -321,17 +377,32 @@
         }
         msg.style.display = 'none';
 
+        var dayBar = el('div', 'rot-days');
+        dayBar.appendChild(el('span', '', '矩阵天数'));
+        [12, 20, 30].forEach(function (d) {
+            var b = el('div', 'rot-dbtn' + (state.days === d ? ' on' : ''), d + '日');
+            b.onclick = function () {
+                state.days = d;
+                state.themes.forEach(function (t) { t.lastD = t.bars.slice(-state.days); });
+                render(root);
+            };
+            dayBar.appendChild(b);
+        });
+        dayBar.appendChild(el('b', '', state.themes.length + ' 个题材'));
+        root.appendChild(dayBar);
+
         var scroll = el('div', 'rot-scroll');
         var table = el('table', 'rot-matrix');
-        var dates = state.themes[0].last12.map(function (b) { return b.date.slice(5); });
+        var dates = state.themes[0].lastD.map(function (b) { return b.date.slice(5); });
         var thead = '<tr><th class="rot-namecol">题材</th>';
         dates.forEach(function (d) { thead += '<th>' + d + '</th>'; });
         thead += '</tr>';
         var tbody = '';
         state.themes.forEach(function (t, idx) {
             tbody += '<tr data-idx="' + idx + '"><td class="rot-namecol"><span class="rot-dot ' + t.stateCls + '"></span>' +
-                (!mine && t.tracked ? '✓' : '') + t.name + '</td>';
-            t.last12.forEach(function (b) {
+                (!mine && t.tracked ? '✓' : '') + esc(t.name) +
+                (t.todayCount ? '<i class="rd-zt">' + t.todayCount + '停</i>' : '') + '</td>';
+            t.lastD.forEach(function (b) {
                 tbody += '<td style="background:' + heatColor(b.pct) + '">' + (b.pct > 0 ? '+' : '') + b.pct.toFixed(1) + '</td>';
             });
             tbody += '</tr>';
@@ -512,16 +583,24 @@
         var card = el('div', 'rot-card');
         var back = t.state === '回流首日';
         var yang = t.todayPct > 0, ztUp = t.todayCount > t.yestCount, netPos = t.todayNet > 0;
+        var volOk = t.volRatio != null && t.volRatio >= 1.1;
+        var rsOk = t.rs != null && t.rs > 0;
         function chip(ok, txt) { return '<span class="rot-chip ' + (ok ? 'ok' : 'no') + '">' + (ok ? '✓' : '✗') + ' ' + txt + '</span>'; }
         card.innerHTML =
-            '<div class="rot-card-h"><b>' + t.name + '</b><span class="rot-badge ' + t.stateCls + '">' + t.state + '</span>' +
+            '<div class="rot-card-h"><b>' + esc(t.name) + '</b><span class="rot-badge ' + t.stateCls + '">' + t.state + '</span>' +
             '<span class="rot-pin' + (t.tracked ? ' on' : '') + '">' + (t.tracked ? '✓已追踪' : '＋加入追踪') + '</span></div>' +
             '<div class="rot-card-r">今日 <span class="' + T.signClass(t.todayPct) + '">' + T.fmtPct(t.todayPct) + '</span>' +
             ' · 连调 <b>' + t.consecNeg + '</b> 天 · 主升间隔均值 <b>' + t.avgInterval.toFixed(1) + '</b> 天 · 轮动阈值 <b>' + t.threshold + '</b> 天</div>' +
+            '<div class="rot-card-r rot-rs">相对强弱 <b class="' + T.signClass(t.rs || 0) + '">' + (t.rs != null ? T.fmtPct(t.rs) : '—') + '</b>' +
+            '（减概念中位数 ' + (t.medPct != null ? T.fmtPct(t.medPct) : '—') + '） · 量能 <b>' + (t.volRatio != null ? t.volRatio.toFixed(2) + '×' : '—') + '</b> / 20日均量</div>' +
             '<div class="rot-card-r">涨停 今 <b>' + t.todayCount + '</b> 家 / 昨 ' + t.yestCount + ' 家 · 龙虎榜净额 <span class="' + T.signClass(t.todayNet) + '">' + T.fmtMoney(t.todayNet) + '</span></div>' +
-            ((back || t.state === '轮动窗口') ? '<div class="rot-card-r rot-confirm">回流确认：' + chip(yang, '阳线') + chip(ztUp, '涨停回升') + chip(netPos, '净额转正') + '</div>' : '') +
+            ((back || t.state === '轮动窗口') ? '<div class="rot-card-r rot-confirm">回流确认：' + chip(yang, '阳线') + chip(volOk, '放量') + chip(ztUp, '涨停回升') + chip(netPos, '净额转正') + (t.rs != null ? chip(rsOk, '跑赢中位数') : '') + '</div>' : '') +
             '<div class="rot-note">' + explain(t) + '</div>' +
-            (t.src === 'ths' ? '<div class="rot-src-note">板块K线来自同花顺官方（' + t.code + '）；涨停/龙虎统计按东财概念名匹配，名称不同则为 0，以K线节奏为准。</div>' : '');
+            (t.official
+                ? '<div class="rot-src-note">板块K线、涨停/龙虎归属、量能均来自同花顺官方（' + t.code + '）：涨停池与龙虎榜标的反查所属概念/行业后统计，不再是概念名字符串匹配。</div>'
+                : (t.src === 'ths'
+                    ? '<div class="rot-src-note">板块K线来自同花顺官方（' + t.code + '）；题材反查未就绪时涨停/龙虎暂按东财概念名匹配，可为 0，以K线节奏为准。</div>'
+                    : ''));
         card.querySelector('.rot-pin').onclick = function () {
             if (t.tracked) {
                 removeTrack(t.code, t.name).then(function (ok) {
@@ -538,6 +617,33 @@
             }
         };
         detail.appendChild(card);
+
+        /* 今日涨停梯队：同花顺反查真实归属，点行看 K 线 / 「+池」 */
+        if (t.ladder && t.ladder.length) {
+            var lad = el('div', 'rot-ladder');
+            lad.appendChild(el('div', 'rot-lad-t', '今日涨停梯队（同花顺反查 · ' + t.ladder.length + ' 只）'));
+            t.ladder.slice(0, 10).forEach(function (s) {
+                var row = el('div', 'rot-lad-row');
+                row.innerHTML = '<b>' + esc(s.name || s.code) + '</b>' +
+                    '<span class="lb">' + (s.boards || 1) + '板</span>' +
+                    '<span class="tm">' + esc(s.time || '—') + '</span>' +
+                    '<span class="sl">' + (s.seal ? (s.seal >= 1e8 ? (s.seal / 1e8).toFixed(2) + '亿' : (s.seal / 1e4).toFixed(0) + '万') : '—') + '</span>' +
+                    '<span class="rs">' + esc(String(s.reason || '').slice(0, 24)) + '</span>';
+                var pool = el('span', 'rot-lad-pool', '＋池');
+                pool.onclick = function (ev) {
+                    ev.stopPropagation();
+                    var P = window.__YZ_POOL__;
+                    if (P && P.add) P.add(s.code, s.name || s.code);
+                    else T.toast('股票池模块未加载');
+                };
+                row.appendChild(pool);
+                row.onclick = function () {
+                    if (window.__showKline) window.__showKline(s.code, s.name || s.code);
+                };
+                lad.appendChild(row);
+            });
+            detail.appendChild(lad);
+        }
 
         var khost = el('div', 'rot-kembed');
         detail.appendChild(khost);
@@ -559,8 +665,9 @@
     }
 
     function explain(t) {
-        if (t.state === '主升中') return '今日大涨≥2%，资金正在主攻，注意是否高潮次日分歧。';
-        if (t.state === '回流首日') return '调整后今日收阳，若三重确认齐全可视为资金回流起点。';
+        if (t.state === '普涨跟涨') return '今日涨幅≥2% 但跑输概念涨幅中位数，更像全市场普涨带着涨，不是资金单独主攻；结合量能与涨停梯队再判断。';
+        if (t.state === '主升中') return '今日大涨≥2% 且跑赢概念中位数，资金正在主攻，注意是否高潮次日分歧。';
+        if (t.state === '回流首日') return '调整后今日收阳；阳线、放量、涨停回升、净额转正与跑赢中位数等确认越齐，越像资金回流起点，缩量阳线需防假回流。';
         if (t.state === '轮动窗口') return '连调天数已达自身主升间隔的八成，按历史节奏接近轮动回流窗口，重点盯回流信号。';
         if (t.state === '分歧') return '今日小幅收红但未达主升强度，多空分歧，观察方向选择。';
         return '调整第' + t.consecNeg + '天，距轮动阈值还差 ' + Math.max(0, t.threshold - t.consecNeg) + ' 天，未到窗口先观望。';
@@ -569,6 +676,7 @@
     window.__renderRotation = function (container, force) {
         if (!container) return;
         render(container);
+        if (state.mode === 'radar') { if (R) R.ensureLoaded(false).then(function () { render(container); }); return; }
         if (state.loading) return;
         if (force || !state.themes.length) {
             if (state.mode === 'mine' && !track().length) { state.picker = true; render(container); return; }

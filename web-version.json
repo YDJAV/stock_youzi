@@ -1,10 +1,11 @@
 {
-  "version": "1.17.2",
+  "version": "1.18.0",
   "files": [
     "index.html",
     "jquery.min.js",
     "mobile.css",
     "pulse.css",
+    "radar.css",
     "mobile.js",
     "topic.js",
     "ths.js",
@@ -12,6 +13,7 @@
     "pulse.js",
     "kline.js",
     "pool.js",
+    "radar.js",
     "rotation.js",
     "hot.js",
     "app.js"
