@@ -559,6 +559,9 @@
     function card(s, cal, root) {
         var stale = isStale(s, cal);
         var veto = vetoOf(s);
+        var P = window.__YZ_PULSE__;
+        var alertLine = P && P.alertLine ? P.alertLine(s.code, false) : '';
+        var alertBadge = P && P.alertBadge ? P.alertBadge(s.code) : '';
         var d = el('div', 'pp-card' + (s.pos ? ' pos-' + s.pos : '') + (stale ? ' stale' : '') + (veto ? ' risk' : ''));
         var pctCls = Number(s.pct) > 0 ? 'up' : (Number(s.pct) < 0 ? 'down' : '');
         var note = [s.volNote, s.indNote].filter(Boolean).join(' · ') || '还没写量能/指标判断';
@@ -568,14 +571,14 @@
         }
         d.setAttribute('data-code', s.code);
         d.innerHTML =
-            '<div class="pp-r1"><span class="pp-name">' + (s.name || '待补名称') + '</span><span class="pp-code">' + s.code + '</span>' +
+            '<div class="pp-r1"><span class="pp-name">' + (s.name || '待补名称') + '</span>' + alertBadge + '<span class="pp-code">' + s.code + '</span>' +
             '<span class="pp-px ' + pctCls + '"><b>' + (s.price != null ? Number(s.price).toFixed(2) : '—') + '</b><i>' + pctTxt(s.pct) + '</i></span></div>' +
             '<div class="pp-r2">' +
                 (s.pos ? tagPos(s.pos) : '<span class="pp-tag none">位置未选</span>') +
                 (s.trend ? tagTrend(s.trend) : '<span class="pp-tag none">趋势未选</span>') +
                 tagPop(s) + tagTheme(s) +
             '</div>' +
-            '<div class="pp-note">' + note + '</div>' +
+            '<div class="pp-note">' + note + '</div>' + alertLine +
             '<div class="pp-plan">' +
                 pi('buy', '买点', s.buy, s.buyNote, '待定') +
                 pi('sell', '卖点', s.sell, s.sellNote, '待定') +
@@ -684,6 +687,13 @@
             rp.appendChild(el('div', 'pp-sect-t', '雷区扫描 <i>同花顺公告</i>'));
             rp.appendChild(el('div', 'pp-auto dim', '还没扫过公告，点下面「刷新数据」会查立案/退市风险。业绩亏损只提示，不否决。'));
             scroll.appendChild(rp);
+        }
+        var pLine = (window.__YZ_PULSE__ && window.__YZ_PULSE__.alertLine) ? window.__YZ_PULSE__.alertLine(s.code) : '';
+        if (pLine) {
+            var pb = el('div', 'pp-sect');
+            pb.appendChild(el('div', 'pp-sect-t', '监管异动与异动原因 <i>同花顺官方</i>'));
+            pb.appendChild(el('div', '', pLine));
+            scroll.appendChild(pb);
         }
 
         /* 持仓：继续持有理由 */

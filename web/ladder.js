@@ -28,6 +28,12 @@
         return d;
     }
     function lvClass(n) { return 'lv' + (n >= 7 ? 7 : n); }
+    function alertTag(s) {
+        var P = window.__YZ_PULSE__;
+        if (!P || !P.alertBadge) return '';
+        var html = P.alertBadge(s.ticker);
+        return html ? '<span class="lad2-alert">' + html + '</span>' : '';
+    }
 
     function load(force) {
         var THS = window.__YZ_THS__;
@@ -147,6 +153,21 @@
         });
         root.appendChild(sum);
 
+        /* 情绪温度摘要：点一下直达情绪页 */
+        var P = window.__YZ_PULSE__;
+        var tp = P && P.temperature && P.temperature();
+        if (tp && tp.level && date === state.dates[0]) {
+            var strip = el('div', 'pls-lad-temp');
+            strip.innerHTML = '<b class="' + tp.level.cls + '">情绪：' + tp.level.name + ' ' + tp.score + '分</b>' +
+                '<span>' + tp.level.pos + ' · 封板率 ' + (tp.seal != null ? Math.round(tp.seal * 100) + '%' : '—') +
+                ' · 2进3 ' + (tp.secondPromo != null ? Math.round(tp.secondPromo * 100) + '%' : '—') + '</span><i>详情 ›</i>';
+            strip.onclick = function () {
+                var b = document.querySelector('.tp-seg-btn[data-mode="pulse"]');
+                if (b) b.click();
+            };
+            root.appendChild(strip);
+        }
+
         /* 高度趋势：一眼看退潮还是回暖 */
         var chrono = state.dates.slice().reverse();
         var peak = chrono.reduce(function (m, d) { return Math.max(m, maxBoard(d)); }, 1);
@@ -196,7 +217,7 @@
                     else if (s.seal_nextday === false) seal = '<i class="dn">次日断板</i>';
                     chip.innerHTML = '<span class="lad2-nm">' + s.name + '</span>' +
                         (n >= 7 ? '<span class="lad2-bn">' + n + '板</span>' : '') +
-                        (pct != null ? '<span class="lad2-pct">' + T.fmtPct(pct) + '</span>' : '') + seal;
+                        (pct != null ? '<span class="lad2-pct">' + T.fmtPct(pct) + '</span>' : '') + seal + alertTag(s);
                     chip.onclick = function () { openK(s); };
                     var add = el('span', 'lad2-add', '＋');
                     add.onclick = function (ev) { addPool(s, ev); };
@@ -243,7 +264,7 @@
                 list.slice(0, 5).forEach(function (s) {
                     var it = el('div', 'lad2-mi');
                     var dot = s.seal_nextday === true ? '<i class="up">●</i>' : (s.seal_nextday === false ? '<i class="dn">●</i>' : '');
-                    it.innerHTML = dot + s.name;
+                    it.innerHTML = dot + s.name + alertTag(s);
                     it.onclick = function () { openK(s); };
                     td.appendChild(it);
                 });

@@ -404,7 +404,7 @@
 
         var bar = el('div', 'tp-bar');
         var modes = [
-            ['rotation', '轮动'], ['hot', '人气'], ['ladder', '连板天梯']
+            ['pulse', '情绪'], ['rotation', '轮动'], ['hot', '人气'], ['ladder', '连板天梯']
         ];
         modes.forEach(function (m) {
             var b = el('button', 'tp-seg-btn', m[1]);
@@ -415,9 +415,10 @@
 
         var refresh = el('button', 'tp-refresh', '刷新');
         refresh.onclick = function () {
-            if (state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') {
+            if (state.mode === 'pulse' || state.mode === 'rotation' || state.mode === 'hot' || state.mode === 'ladder') {
                 var extra = root.querySelector('#tpExtra');
-                if (state.mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, true);
+                if (state.mode === 'pulse' && window.__renderPulse) window.__renderPulse(extra, true);
+                else if (state.mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, true);
                 else if (state.mode === 'hot' && window.__renderHot) window.__renderHot(extra, true);
                 else if (state.mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, true);
             } else {
@@ -464,13 +465,14 @@
         var sum = root.querySelector('#tpSummary');
         var list = root.querySelector('#tpList');
         var foot = root.querySelector('#tpFoot');
-        if (mode === 'rotation' || mode === 'hot' || mode === 'ladder') {
+        if (mode === 'pulse' || mode === 'rotation' || mode === 'hot' || mode === 'ladder') {
             if (sum) sum.style.display = 'none';
             if (list) list.style.display = 'none';
             if (foot) foot.style.display = 'none';
             if (extra) {
                 extra.style.display = 'block';
-                if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, false);
+                if (mode === 'pulse' && window.__renderPulse) window.__renderPulse(extra, false);
+                else if (mode === 'rotation' && window.__renderRotation) window.__renderRotation(extra, false);
                 else if (mode === 'hot' && window.__renderHot) window.__renderHot(extra, false);
                 else if (mode === 'ladder' && window.__renderLadder) window.__renderLadder(extra, false);
                 else extra.innerHTML = '<div class="tp-hint err">模块未加载</div>';

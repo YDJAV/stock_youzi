@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.16.5';
+    var WEB_VERSION = '1.17.0';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -212,7 +212,7 @@
                 var rm = [];
                 for (var i = 0; i < localStorage.length; i++) {
                     var k = localStorage.key(i);
-                    if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || /^yz_rot_rank_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
+                    if (k && (/^yz_hot_/.test(k) || /^yz_rotk_/.test(k) || /^yz_rot_rank_/.test(k) || /^yz_pulse_/.test(k) || k === 'yz_concept_meta_v2' || k === 'yz_stock_concept_v2' || k === 'yz_tradecal')) rm.push(k);
                 }
                 rm.forEach(function (k) { localStorage.removeItem(k); });
                 T.toast('已清空 ' + rm.length + ' 项缓存');
@@ -306,7 +306,7 @@
             dRun.textContent = '自检中…';
             var THS = window.__YZ_THS__;
             var rMod = diagRow('网页模块');
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length) rMod.bad('缺少：' + miss.join('/') + '（请完全退出App重开）');
@@ -327,7 +327,17 @@
                 step('官方热榜', function () { return THS.get('/api/a-share/special-data/hot-stock-list?period=day&limit=5', 15000, 0); },
                     function (d) { return ((d && d.item) || []).length + ' 条'; });
                 step('官方连板统计', function () { return THS.get('/api/a-share/special-data/limit-up-statistics', 15000, 0); },
-                    function (d) { return '涨停 ' + ((d && d.limit_up_stock_count) || 0) + ' 只'; });
+                    function (d) { return '涨停 ' + ((d && d.limit_up_stock_count) || 0) + ' 只 · 封板率 ' + (d && d.seal_rate != null ? Math.round(d.seal_rate * 100) + '%' : '—'); });
+                step('官方涨停池', function () { return THS.get('/api/a-share/special-data/limit-up-pool?page=1&size=5', 15000, 0); },
+                    function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 只'; });
+                step('官方炸板池', function () { return THS.get('/api/a-share/special-data/limit-break-pool?page=1&size=5', 15000, 0); },
+                    function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 只'; });
+                step('官方跌停池', function () { return THS.get('/api/a-share/special-data/limit-down-pool?page=1&size=5', 15000, 0); },
+                    function (d) { return ((d && d.pagination && d.pagination.total) || 0) + ' 只'; });
+                step('官方异动监控', function () { return THS.get('/api/a-share/special-data/abnormal-monitor-list?state=current&page=1&size=30', 15000, 0); },
+                    function (d) { return ((d && d.item) || []).length + ' 条'; });
+                step('官方异动解读', function () { return THS.get('/api/a-share/special-data/anomaly-analysis-list', 15000, 0); },
+                    function (d) { return ((d && d.item) || []).length + ' 条'; });
                 step('官方个股日线', function () {
                     var end = Date.now();
                     return THS.get('/api/a-share/prices/historical?thscode=002101.SZ&interval=1d&adjust=forward&start=' + (end - 40 * 86400000) + '&end=' + end, 15000, 0);
@@ -378,6 +388,7 @@
             'bundle：com.kph.lhb.ios<br>' +
             '股票池在库：' + poolN + ' 只<br>' +
             '数据源：龙虎榜 applhb / 东方财富 push2 · push2his · datacenter · emappdata<br>' +
+            '同花顺官方：情绪温度计 · 涨停/炸板/跌停三池 · 连板天梯 · 监管异动与异动解读<br>' +
             '本工具仅供复盘研究，不构成投资建议。'));
         scroll.appendChild(sec3);
     }
@@ -480,7 +491,7 @@
         setModule(def);
         /* 资源自检：热更新若只写入一部分，这里能立刻看出来而不是静默空白 */
         setTimeout(function () {
-            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
+            var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
             var miss = [];
             Object.keys(need).forEach(function (k) { if (!window[k]) miss.push(need[k]); });
             if (miss.length && T && T.toast) T.toast('资源不完整（' + miss.join('/') + '），请完全退出App再打开以补全更新', 'err');
