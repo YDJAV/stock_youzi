@@ -4389,5 +4389,19 @@ var YYZ_TAG_LIST = [
     <script src="hot.js"></script>
 <script src="app.js"></script>
     <script src="mobile.js"></script>
+<script>
+(function () {
+    setTimeout(function () {
+        if (window.__YZ_APP__) return;
+        var d = document.createElement('div');
+        d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#3a0f0f;color:#ffd0d0;font-size:12px;line-height:1.6;padding:10px 12px;border-top:1px solid #7a2020';
+        d.innerHTML = '<b style="color:#ff8a80">网页脚本没有加载完整</b><br>请把 App 从后台彻底关闭（上滑杀掉）再重新打开；仍然这样就把这条提示发我。' +
+            '<span id="yzReload" style="display:inline-block;margin-top:6px;padding:4px 12px;border:1px solid #7a2020;border-radius:10px;color:#ffb74d">重新加载</span>';
+        document.body.appendChild(d);
+        var r = document.getElementById('yzReload');
+        if (r) r.onclick = function () { location.reload(); };
+    }, 2200);
+})();
+</script>
 </body>
 </html>

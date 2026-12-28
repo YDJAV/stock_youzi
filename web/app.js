@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.15.0';
+    var WEB_VERSION = '1.15.1';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -63,6 +63,53 @@
         var k = document.getElementById('mKline'); if (k) k.style.display = 'none';
     }
 
+
+    /* ---------- 错误可见化（防止点了没反应又看不到原因） ---------- */
+    function showErr(msg, tag) {
+        try {
+            var bar = document.getElementById('yzErrBar');
+            if (!bar) {
+                bar = document.createElement('div');
+                bar.id = 'yzErrBar';
+                bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;background:#3a0f0f;' +
+                    'color:#ffd0d0;font-size:11.5px;line-height:1.5;padding:8px 10px;border-bottom:1px solid #7a2020;';
+                bar.innerHTML = '<b style="color:#ff8a80">页面出错（请截图发我）</b>' +
+                    '<div id="yzErrMsg" style="margin-top:3px;word-break:break-all;max-height:76px;overflow:auto"></div>' +
+                    '<div style="margin-top:4px"><span id="yzErrClose" style="display:inline-block;padding:3px 10px;border:1px solid #7a2020;border-radius:9px;color:#ffb74d">关闭</span></div>';
+                document.body.appendChild(bar);
+                document.getElementById('yzErrClose').onclick = function () { bar.style.display = 'none'; };
+            }
+            bar.style.display = '';
+            var m = document.getElementById('yzErrMsg');
+            if (m) m.textContent = (tag ? '[' + tag + '] ' : '') + msg;
+        } catch (e) { }
+    }
+    window.__YZ_SHOW_ERR__ = showErr;
+    function isNet(msg) {
+        return /Failed to fetch|NetworkError|Load failed|network|aborted|timeout|请求失败|fetch|JSONP/i.test(String(msg || ''));
+    }
+    var errCount = 0;
+    window.addEventListener('error', function (e) {
+        var t = e && e.target;
+        if (t && t.tagName && /SCRIPT|LINK/.test(t.tagName)) {
+            var u = String(t.src || t.href || '');
+            /* 远端 JSONP / 行情接口失败不算页面错误，只有本地资源加载失败才提示 */
+            if (/^https?:/i.test(u) || isNet(u)) return;
+            showErr('资源加载失败：' + u.split('/').pop(), 'load');
+            return;
+        }
+        if (isNet(e && e.message)) return;
+        if (++errCount > 3) return;
+        showErr((e && e.message ? e.message : '脚本错误') + ' @' + ((e && e.filename ? e.filename.split('/').pop() : '') || '') + ':' + (e && e.lineno || ''), 'error');
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        var msg = r && r.message ? r.message : String(r);
+        if (isNet(msg)) return;
+        if (++errCount > 3) return;
+        showErr(msg, 'promise');
+    });
+
     function setModule(m) {
         if (state.module === 'lhb' && m !== 'lhb' && window.fs >= 1 && window.fs <= 5) state.lastLhbFs = window.fs;
         state.module = m;
@@ -86,12 +133,16 @@
             if (m === 'lhb') {
                 if (r2) r2.style.display = '';
                 if (r3) r3.style.display = '';
-                if (!(window.fs >= 1 && window.fs <= 5) && typeof window.getSource === 'function') window.getSource(state.lastLhbFs || 1);
+                if (!(window.fs >= 1 && window.fs <= 5) && typeof window.getSource === 'function') {
+                    try { window.getSource(state.lastLhbFs || 1); } catch (ex3) { showErr(ex3 && ex3.stack ? ex3.stack : String(ex3), 'lhb'); }
+                }
             } else {
                 if (r2) r2.style.display = 'none';
                 /* 题材页三块都不读顶部日期：天梯自带数据日 + 30日柱切换，日期栏在题材页无用，隐藏 */
                 if (r3) r3.style.display = 'none';
-                if (window.fs !== 6 && typeof window.getSource === 'function') window.getSource(6);
+                if (window.fs !== 6 && typeof window.getSource === 'function') {
+                    try { window.getSource(6); } catch (ex2) { showErr(ex2 && ex2.stack ? ex2.stack : String(ex2), 'topic'); }
+                }
             }
         } else {
             if (title) title.style.display = 'none';
@@ -99,10 +150,19 @@
             hideFloatBtns();
             if (m === 'pool') {
                 if (mine) mine.style.display = 'none';
-                if (pool) { pool.style.display = ''; if (window.__renderPool) window.__renderPool(pool); }
+                if (pool) {
+                    pool.style.display = '';
+                    try {
+                        if (window.__renderPool) window.__renderPool(pool);
+                        else showErr('股票池脚本没加载到（pool.js），请完全退出 App 后重开', 'pool');
+                    } catch (ex) { showErr(ex && ex.stack ? ex.stack : String(ex), 'pool'); }
+                }
             } else {
                 if (pool) pool.style.display = 'none';
-                if (mine) { mine.style.display = ''; renderMine(mine); }
+                if (mine) {
+                    mine.style.display = '';
+                    try { renderMine(mine); } catch (ex) { showErr(ex && ex.stack ? ex.stack : String(ex), 'mine'); }
+                }
             }
         }
     }

@@ -81,7 +81,8 @@
         return { stocks: {} };
     }
 
-    var db = load();
+    var db;
+    try { db = load(); } catch (eLoad) { db = { stocks: {} }; if (window.__YZ_SHOW_ERR__) window.__YZ_SHOW_ERR__('股票池数据读取失败，已用空池启动：' + (eLoad && eLoad.message), 'pool-data'); }
     var ui = {
         view: 'list', tier: '', code: '', filter: 'all', query: '', sres: [],
         loading: false, hot: { map: {}, total: 0, at: '' }
@@ -473,7 +474,7 @@
         }
         codes.forEach(function (code) { list.appendChild(card(db.stocks[code], cal, scroll.parentNode)); });
 
-        tradeCal().then(function (cals) { if (ui.view === 'list') render(scroll.parentNode); });
+        tradeCal().then(function (cals) { if (ui.view === 'list' && scroll.parentNode) render(scroll.parentNode); });
         refreshQuotes(scroll.parentNode);
     }
 
@@ -931,7 +932,11 @@
     window.__renderPool = function (container) {
         if (!container) return;
         ui.view = 'list';
-        render(container);
+        try { render(container); } catch (ex) {
+            container.innerHTML = '<div class="pp-scroll"><div class="pp-veto" style="margin-top:30px">股票池渲染出错：' +
+                (ex && ex.message ? ex.message : '未知错误') + '<br><br>请点底部「我的」→ 数据备份先导出一份，再反馈这张截图。</div></div>';
+            if (window.__YZ_SHOW_ERR__) window.__YZ_SHOW_ERR__(ex && ex.stack ? ex.stack : String(ex), 'pool-render');
+        }
     };
 
     window.__YZ_POOL__ = {
