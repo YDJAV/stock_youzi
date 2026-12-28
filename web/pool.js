@@ -449,7 +449,24 @@
 
         var list = el('div', 'pp-list');
         scroll.appendChild(list);
-        var cal = (T.readJSON(LS_CAL, null) || {}).dates || [];
+        var calCache = T.readJSON(LS_CAL, null) || {};
+        var cal = calCache.dates || [];
+        /* 只有「今天还没有日历缓存且本次进入还没取过」才去拉，且回调绝不整页重绘（否则会死循环） */
+        if (!(calCache.date === T.todayKey() && cal.length) && !ui.calTried) {
+            ui.calTried = true;
+            tradeCal().then(function (cals) {
+                ui.calLen = (cals || []).length;
+                if (ui.view === 'list' && scroll.parentNode) {
+                    /* 用缓存的日历重绘卡片上的过期提示，不重复请求 */
+                    var cards = list.children;
+                    for (var i = 0; i < cards.length; i++) {
+                        var code = cards[i].getAttribute('data-code');
+                        var s = code && db.stocks[code];
+                        if (s && isStale(s, cals)) cards[i].classList.add('stale');
+                    }
+                }
+            });
+        }
         var codes = Object.keys(db.stocks).filter(function (k) {
             var s = db.stocks[k];
             if (s.tier !== ui.tier) return false;
@@ -474,7 +491,6 @@
         }
         codes.forEach(function (code) { list.appendChild(card(db.stocks[code], cal, scroll.parentNode)); });
 
-        tradeCal().then(function (cals) { if (ui.view === 'list' && scroll.parentNode) render(scroll.parentNode); });
         refreshQuotes(scroll.parentNode);
     }
 
@@ -488,6 +504,7 @@
             if (!(v > 0)) return '<div class="pp-pi miss"><em>' + label + '</em><b>—</b><i>' + (missWord || '未填') + '</i></div>';
             return '<div class="pp-pi ' + cls + '"><em>' + label + '</em><b>' + Number(v).toFixed(2) + '</b><i>' + (noteTxt || '') + '</i></div>';
         }
+        d.setAttribute('data-code', s.code);
         d.innerHTML =
             '<div class="pp-r1"><span class="pp-name">' + (s.name || '待补名称') + '</span><span class="pp-code">' + s.code + '</span>' +
             '<span class="pp-px ' + pctCls + '"><b>' + (s.price != null ? Number(s.price).toFixed(2) : '—') + '</b><i>' + pctTxt(s.pct) + '</i></span></div>' +
@@ -932,6 +949,7 @@
     window.__renderPool = function (container) {
         if (!container) return;
         ui.view = 'list';
+        ui.calTried = false;
         try { render(container); } catch (ex) {
             container.innerHTML = '<div class="pp-scroll"><div class="pp-veto" style="margin-top:30px">股票池渲染出错：' +
                 (ex && ex.message ? ex.message : '未知错误') + '<br><br>请点底部「我的」→ 数据备份先导出一份，再反馈这张截图。</div></div>';
