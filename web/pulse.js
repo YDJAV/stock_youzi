@@ -90,8 +90,12 @@
         if (c && c.date === now.date && c.days && c.days.length) return Promise.resolve(c.days);
         if (!THS.has()) return Promise.resolve((c && c.days) || []);
         return THS.get('/api/a-share/calendar/trading-days', 15000, 0).then(function (d) {
+            /* 官方返回 yyyyMMdd（如 20261228），统一成 yyyy-MM-dd 便于比较 */
             var days = ((d && d.item) || []).map(function (x) {
-                return String(x.date || fmtDate(x.date_ms));
+                var s = String(x && x.date || '');
+                if (/^\d{8}$/.test(s)) return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+                return x && x.date_ms ? fmtDate(x.date_ms) : '';
             }).filter(function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }).sort();
             if (days.length) T.writeJSON(LS_CAL, { date: now.date, days: days });
             return days;
@@ -212,7 +216,7 @@
             var ck = LS_DATA + d;
             if (!force) {
                 var c = T.readJSON(ck, null);
-                if (c && c.v === '1.17.1' && (c.stat || c.up || c.brk || c.down)) {
+                if (c && c.v === '1.17.2' && (c.stat || c.up || c.brk || c.down)) {
                     state.stat = c.stat; state.up = c.up || []; state.brk = c.brk || []; state.down = c.down || [];
                     state.mon = c.mon || {}; state.anom = c.anom || {}; state.at = c.at || '';
                     state.error = ''; state.loading = false; state.tried = true;
@@ -259,7 +263,7 @@
                 state.error = '';
                 state.temp = calcTemp(state.stat, { up: state.up, brk: state.brk, down: state.down }, d);
                 T.writeJSON(ck, {
-                    v: '1.17.1', stat: state.stat, up: state.up, brk: state.brk, down: state.down,
+                    v: '1.17.2', stat: state.stat, up: state.up, brk: state.brk, down: state.down,
                     mon: state.mon, anom: state.anom, at: state.at
                 });
                 T.writeJSON(LS_SCORE + d, { score: state.temp.score, at: state.at });
@@ -452,6 +456,12 @@
                 .map(function (x) { return x.board_num + '板 ' + x.stock_count + '家'; }).join(' · ');
             sec.appendChild(el('div', 'pls-exact', '精确连板：' + ex));
         }
+        if (st && st.trade_date) {
+            sec.appendChild(el('div', 'pls-exact', '官方强度统计口径：涨停 ' + (st.limit_up_stock_count || 0) +
+                ' 只 · 触及涨停 ' + (st.touched_limit_up_stock_count || 0) + ' 只 · 打开 ' + (st.open_stock_count || 0) +
+                ' 只 · 封板率 ' + (st.seal_rate != null ? Math.round(Number(st.seal_rate) * 100) + '%' : '—') +
+                '；下方三池明细为官方股票池口径，统计范围与强度统计略有差异。'));
+        }
         sec.appendChild(el('div', 'pls-exact', '温度由封板率、晋级率、涨停家数、炸板/跌停与最高板综合计算，加昨日分数变化判断周期阶段；仅作出手环境提示，不构成投资建议。'));
         root.appendChild(sec);
     }
@@ -581,7 +591,7 @@
         var timer = null;
         inp.oninput = function () { state.filter = inp.value.trim(); clearTimeout(timer); timer = setTimeout(paint, 150); };
         paint();
-        root.appendChild(el('div', 'pls-note', '点股票看 K 线 · 「+池」加入股票池 · 数据：同花顺官方涨停 / 炸板 / 跌停股票池'));
+        root.appendChild(el('div', 'pls-note', '点股票看 K 线 · 「+池」加入股票池 · 数据：同花顺官方涨停 / 炸板 / 跌停股票池；个股异动解读仅盘中 / 盘后生成，凌晨与开盘前通常为空。'));
     }
 
     function render(root) {
