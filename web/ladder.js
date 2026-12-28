@@ -32,6 +32,7 @@
     function load(force) {
         var THS = window.__YZ_THS__;
         if (!THS || !THS.has()) {
+            state.loading = false;
             state.error = '连板天梯走同花顺官方数据，需要先在「我的 → 数据源」里填 Key';
             return Promise.reject(new Error(state.error));
         }
@@ -41,6 +42,7 @@
             if (c && c.dates && c.dates.length) {
                 state.dates = c.dates; state.days = c.days; state.stat = c.stat;
                 state.at = c.at || ''; state.error = '';
+                state.loading = false;          /* 命中缓存也必须复位，否则一直显示「加载中…」 */
                 return Promise.resolve();
             }
         }
@@ -302,7 +304,8 @@
         if (state.loading) return;
         if (force || !state.dates.length) {
             state.loading = true; render(container);
-            load(force).then(function () { render(container); }, function () { render(container); });
+            var done = function () { state.loading = false; render(container); };
+            load(force).then(done, done);
         }
     };
 })();

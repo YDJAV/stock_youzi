@@ -296,9 +296,20 @@
         .mk-tab b { font-weight: normal; font-size: 11px; color: #7a7a7a; margin-left: 4px; }
         .mk-tab.on { background: #241c07; border-color: #6b5416; color: #ffd54f; }
         .mk-tab.on b { color: #b9973f; }
-        .mk-body { padding-bottom: 8px; }
-        .mk-pane { display: none; }
-        .mk-pane.on { display: block; }
+        .mk-body {
+            position: relative;
+            overflow: hidden;
+            padding-bottom: 8px;
+            touch-action: pan-y;
+        }
+        .mk-track {
+            display: flex;
+            align-items: flex-start;
+            width: 100%;
+            transition: transform .28s cubic-bezier(.22, .61, .36, 1);
+            will-change: transform;
+        }
+        .mk-pane { flex: 0 0 100%; min-width: 0; }
         .mk-pane .yzy-board-box { border: none; background: transparent; margin: 4px 6px 0 6px; padding: 4px 0; }
         .yzy-stock-item .name {
             color: #e0e0e0;
@@ -2387,17 +2398,22 @@ var YYZ_TAG_LIST = [
             tabs.className = "mk-tabs";
             var body = document.createElement("div");
             body.className = "mk-body";
-            var panes = {}, btns = {}, firstOf = {};
+            var track = document.createElement("div");
+            track.className = "mk-track";
+            body.appendChild(track);
+
+            var panes = [], btns = {}, firstOf = {}, idxOf = {};
 
             for (var ai = 0; ai < avail.length; ai++) {
-                (function (mkName) {
+                (function (mkName, paneIdx) {
                     var arr = markets[mkName];
                     firstOf[mkName] = arr[0] || null;
+                    idxOf[mkName] = paneIdx;
 
                     var btn = document.createElement("div");
                     btn.className = "mk-tab";
                     btn.innerHTML = mkName + '<b>' + arr.length + '</b>';
-                    btn.onclick = function () { activate(mkName); };
+                    btn.onclick = function () { go(paneIdx, true); };
                     btns[mkName] = btn;
                     tabs.appendChild(btn);
 
@@ -2416,6 +2432,7 @@ var YYZ_TAG_LIST = [
                             stockItem.innerHTML = '<span class="name">' + s.name + '</span> <span class="' + colorCls + '">' + showInc + '</span>';
                             stockItem.title = s.name + " " + s.code;
                             stockItem.onclick = function () {
+                                if (body.__swiped && Date.now() - body.__swiped < 350) return;
                                 var items = container.getElementsByClassName("yzy-stock-item");
                                 for (var k = 0; k < items.length; k++) items[k].classList.remove("selected");
                                 stockItem.classList.add("selected");
@@ -2430,23 +2447,33 @@ var YYZ_TAG_LIST = [
                     var pane = document.createElement("div");
                     pane.className = "mk-pane";
                     pane.appendChild(box);
-                    body.appendChild(pane);
-                    panes[mkName] = pane;
-                })(avail[ai]);
+                    track.appendChild(pane);
+                    panes.push(pane);
+                })(avail[ai], ai);
             }
 
-            /* 切板块只换下方列表：不选中、不下钻到个股详情 */
-            var curMk = null;
-            function activate(mkName) {
-                if (curMk === mkName) return;
-                curMk = mkName;
-                for (var p in panes) panes[p].classList.toggle("on", p === mkName);
-                for (var b in btns) btns[b].classList.toggle("on", b === mkName);
-                /* 把当前标签滚到中间，方便继续左右滑 */
-                var cur = btns[mkName];
-                if (cur) {
+            var cur = -1;
+
+            function fitHeight() {
+                var p = panes[cur];
+                if (!p) return;
+                body.style.height = p.offsetHeight + 'px';
+            }
+
+            /* 切板块：只换列表，不下钻到个股详情 */
+            function go(i, animate) {
+                if (i < 0) i = 0;
+                if (i > panes.length - 1) i = panes.length - 1;
+                if (i === cur) return;
+                cur = i;
+                track.style.transition = animate === false ? 'none' : '';
+                track.style.transform = 'translate3d(' + (-i * 100) + '%, 0, 0)';
+                for (var k = 0; k < panes.length; k++) panes[k].classList.toggle("on", k === i);
+                for (var mk in btns) btns[mk].classList.toggle("on", idxOf[mk] === i);
+                var curBtn = btns[avail[i]];
+                if (curBtn) {
                     var tr = tabs.getBoundingClientRect();
-                    var br = cur.getBoundingClientRect();
+                    var br = curBtn.getBoundingClientRect();
                     var left = tabs.scrollLeft + (br.left - tr.left) - (tabs.clientWidth - br.width) / 2;
                     if (left < 0) left = 0;
                     var maxL = tabs.scrollWidth - tabs.clientWidth;
@@ -2454,7 +2481,9 @@ var YYZ_TAG_LIST = [
                     try { tabs.scrollTo({ left: left, behavior: 'smooth' }); }
                     catch (e) { tabs.scrollLeft = left; }
                 }
-                try { localStorage.setItem("yz_lhb_mkt", mkName); } catch (e) {}
+                try { localStorage.setItem("yz_lhb_mkt", avail[i]); } catch (e) {}
+                setTimeout(fitHeight, 300);
+                fitHeight();
             }
 
             container.appendChild(tabs);
@@ -2462,14 +2491,62 @@ var YYZ_TAG_LIST = [
 
             var saved = "";
             try { saved = localStorage.getItem("yz_lhb_mkt") || ""; } catch (e) {}
-            if (avail.indexOf(saved) < 0) saved = avail[0];
-            activate(saved);
+            var savedIdx = avail.indexOf(saved);
+            if (savedIdx < 0) savedIdx = 0;
+            track.style.transition = 'none';
+            go(savedIdx, false);
+            track.style.transition = '';
+            setTimeout(fitHeight, 60);
+            window.addEventListener('resize', fitHeight);
 
-            /* 首屏：选中当前板块第一只并加载右侧明细（此时非用户点击，不会下钻） */
-            var fs = firstOf[saved];
+            /* ---------- 左右滑动切板块 ---------- */
+            var sx = 0, sy = 0, sdx = 0, horizontal = false, dragging = false, w = 0;
+            body.addEventListener('touchstart', function (e) {
+                if (e.touches.length !== 1) return;
+                dragging = true; horizontal = false;
+                sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+                w = body.clientWidth || 1;
+                track.style.transition = 'none';
+            }, { passive: true });
+
+            body.addEventListener('touchmove', function (e) {
+                if (!dragging || e.touches.length !== 1) return;
+                var t = e.touches[0];
+                var dx = t.clientX - sx, dy = t.clientY - sy;
+                if (!horizontal) {
+                    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+                    if (Math.abs(dx) > Math.abs(dy) * 1.3) horizontal = true;
+                    else { dragging = false; track.style.transition = ''; go(cur); return; }
+                }
+                sdx = dx;
+                if (Math.abs(sdx) > 6) { try { e.preventDefault(); } catch (err) {} }
+                var base = -cur * w;
+                var x = base + sdx;
+                /* 首尾加阻尼，给点手感反馈 */
+                if ((cur === 0 && sdx > 0) || (cur === panes.length - 1 && sdx < 0)) x = base + sdx * 0.35;
+                track.style.transform = 'translate3d(' + x + 'px, 0, 0)';
+            }, { passive: false });
+
+            function endDrag() {
+                if (!dragging) return;
+                dragging = false;
+                track.style.transition = '';
+                if (horizontal && Math.abs(sdx) > w * 0.18) {
+                    body.__swiped = Date.now();
+                    go(sdx < 0 ? cur + 1 : cur - 1);
+                } else {
+                    go(cur);
+                }
+                horizontal = false; sdx = 0;
+            }
+            body.addEventListener('touchend', endDrag, { passive: true });
+            body.addEventListener('touchcancel', endDrag, { passive: true });
+
+            /* 首屏：选中当前板块第一只并加载右侧明细（非用户点击，不会下钻） */
+            var fs = firstOf[avail[cur]];
             if (fs) {
-                var items = panes[saved].getElementsByClassName("yzy-stock-item");
-                if (items.length) items[0].classList.add("selected");
+                var items0 = panes[cur].getElementsByClassName("yzy-stock-item");
+                if (items0.length) items0[0].classList.add("selected");
                 lhb(fs.code, tt, { noHashSync: true });
             }
         }
@@ -3918,6 +3995,7 @@ var YYZ_TAG_LIST = [
     function load(force) {
         var THS = window.__YZ_THS__;
         if (!THS || !THS.has()) {
+            state.loading = false;
             state.error = '连板天梯走同花顺官方数据，需要先在「我的 → 数据源」里填 Key';
             return Promise.reject(new Error(state.error));
         }
@@ -3927,6 +4005,7 @@ var YYZ_TAG_LIST = [
             if (c && c.dates && c.dates.length) {
                 state.dates = c.dates; state.days = c.days; state.stat = c.stat;
                 state.at = c.at || ''; state.error = '';
+                state.loading = false;          /* 命中缓存也必须复位，否则一直显示「加载中…」 */
                 return Promise.resolve();
             }
         }
@@ -4188,7 +4267,8 @@ var YYZ_TAG_LIST = [
         if (state.loading) return;
         if (force || !state.dates.length) {
             state.loading = true; render(container);
-            load(force).then(function () { render(container); }, function () { render(container); });
+            var done = function () { state.loading = false; render(container); };
+            load(force).then(done, done);
         }
     };
 })();
