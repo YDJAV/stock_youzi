@@ -210,6 +210,13 @@
         title.innerHTML = '';
         title.appendChild(head);
         markActiveTab();
+        /* 与 app.js 启动默认页保持一致，避免头部重排时先露出龙虎榜页签/日期栏 */
+        try {
+            var st = JSON.parse(localStorage.getItem('yz_settings') || '{}');
+            var defMod = st.defaultModule || 'lhb';
+            if (defMod === 'topic') { r2.style.display = 'none'; r3.style.display = 'none'; }
+            else if (defMod === 'pool' || defMod === 'mine') { title.style.display = 'none'; }
+        } catch (e) {}
         log('header laid out, tabs=' + tabs.length);
         return true;
     }

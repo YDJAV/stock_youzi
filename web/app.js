@@ -10,7 +10,7 @@
     var T = window.__YZ_TOPIC__;
     var LS_SET = 'yz_settings';
     /* 当前运行的网页资源版本（与 web-version.json 同步；热更新后即为新值） */
-    var WEB_VERSION = '1.18.1';
+    var WEB_VERSION = '1.18.2';
 
     var state = { module: 'lhb', lastLhbFs: 1, booted: false };
 
@@ -110,6 +110,23 @@
         showErr(msg, 'promise');
     });
 
+    /* 顶部页签/日期栏按模块显隐：#mHead 由 mobile.js 异步重排，可能晚于 setModule 出现 */
+    function applyHeader(m) {
+        var r2 = document.querySelector('#mHead .m-r2');
+        var r3 = document.querySelector('#mHead .m-r3');
+        var px6 = document.getElementById('px6');
+        if (px6) px6.style.display = 'none';
+        if (m === 'lhb') {
+            if (r2) r2.style.display = '';
+            if (r3) r3.style.display = '';
+        } else if (m === 'topic') {
+            if (r2) r2.style.display = 'none';
+            /* 题材页三块都不读顶部日期：天梯自带数据日 + 30日柱切换，日期栏在题材页无用，隐藏 */
+            if (r3) r3.style.display = 'none';
+        }
+        return !!(r2 || r3);
+    }
+
     function setModule(m) {
         if (state.module === 'lhb' && m !== 'lhb' && window.fs >= 1 && window.fs <= 5) state.lastLhbFs = window.fs;
         state.module = m;
@@ -120,26 +137,18 @@
         var content = document.getElementById('content');
         var pool = document.getElementById('modPool');
         var mine = document.getElementById('modMine');
-        var r2 = document.querySelector('#mHead .m-r2');
-        var r3 = document.querySelector('#mHead .m-r3');
-        var px6 = document.getElementById('px6');
-        if (px6) px6.style.display = 'none';
 
         if (m === 'lhb' || m === 'topic') {
             if (title) title.style.display = '';
             if (content) content.style.display = '';
             if (pool) pool.style.display = 'none';
             if (mine) mine.style.display = 'none';
+            applyHeader(m);
             if (m === 'lhb') {
-                if (r2) r2.style.display = '';
-                if (r3) r3.style.display = '';
                 if (!(window.fs >= 1 && window.fs <= 5) && typeof window.getSource === 'function') {
                     try { window.getSource(state.lastLhbFs || 1); } catch (ex3) { showErr(ex3 && ex3.stack ? ex3.stack : String(ex3), 'lhb'); }
                 }
             } else {
-                if (r2) r2.style.display = 'none';
-                /* 题材页三块都不读顶部日期：天梯自带数据日 + 30日柱切换，日期栏在题材页无用，隐藏 */
-                if (r3) r3.style.display = 'none';
                 if (window.fs !== 6 && typeof window.getSource === 'function') {
                     try { window.getSource(6); } catch (ex2) { showErr(ex2 && ex2.stack ? ex2.stack : String(ex2), 'topic'); }
                 }
@@ -493,6 +502,12 @@
         var def = settings().defaultModule || 'lhb';
         if (['lhb', 'topic', 'pool'].indexOf(def) < 0) def = 'lhb';
         setModule(def);
+        /* 头部由 mobile.js 异步重排：#mHead 出现后立刻按当前模块校正，避免启动页露出龙虎榜标签 */
+        var hdrTries = 0;
+        (function fixHeader() {
+            if (applyHeader(state.module) || hdrTries++ > 40) return;
+            setTimeout(fixHeader, 100);
+        })();
         /* 资源自检：热更新若只写入一部分，这里能立刻看出来而不是静默空白 */
         setTimeout(function () {
             var need = { '__YZ_TOPIC__': '题材', '__YZ_THS__': '数据源', '__YZ_RADAR__': '题材雷达', '__renderPulse': '情绪温度计', '__renderLadder': '连板天梯', '__renderRotation': '轮动', '__renderHot': '人气', '__renderPool': '股票池', '__showKline': 'K线' };
