@@ -377,7 +377,13 @@
         if (!kw) { cb([]); return; }
         thsSearch(kw).then(function (a) {
             if (a.length) { cb(a); return; }
-            emSearch(kw).then(function (b) { cb(b); });
+            emSearch(kw).then(function (b) {
+                if (b.length) { cb(b); return; }
+                /* 两路都空：同花顺偶发限流/超时，600ms 后再试一次 */
+                setTimeout(function () {
+                    thsSearch(kw).then(function (a2) { cb(a2); });
+                }, 600);
+            });
         });
     }
 
@@ -808,12 +814,23 @@
                     }
                 }
             }
+            var seq = 0, lastOk = '';
             inp.oninput = function () {
                 ui.query = inp.value;
                 clearTimeout(timer);
                 timer = setTimeout(function () {
-                    search(inp.value.trim(), function (list) { ui.sres = list; paintRes(list); });
-                }, 300);
+                    var kw = inp.value.trim();
+                    var my = ++seq;
+                    if (!kw) { ui.sres = []; paintRes([]); return; }
+                    search(kw, function (list) {
+                        if (my !== seq) return;                    /* 后面还有一次更新的搜索，丢掉旧结果 */
+                        if (inp.value.trim() !== kw) return;       /* 输入已改，别用旧词结果盖住新词 */
+                        if (!list.length && kw === lastOk) return; /* 同一个词上次搜到了、这次空了（限流），保留原列表 */
+                        if (list.length) lastOk = kw;
+                        ui.sres = list;
+                        paintRes(list);
+                    });
+                }, 320);
             };
             if (ui.sres && ui.sres.length) paintRes(ui.sres);
             return;
