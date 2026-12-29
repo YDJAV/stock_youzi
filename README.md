@@ -1,6 +1,6 @@
 # 复盘助手 iOS 版（游资动向 · 网页版 1.18.2）
 
-A 股短线 / 游资复盘工具，TrollStore 可装。
+A 股短线 / 游资复盘工具，iOS 用 TrollStore 安装，另有 Android APK 版本。
 
 最初是把安卓「游资动向 V6.11.72」的龙虎榜查看功能移植到 iPhone；现已扩展为集**龙虎榜、题材轮动、情绪温度计、三池与监管异动、全市场题材雷达、人气榜、连板天梯、K 线、股票池（明日计划）**于一体的复盘助手。App 显示名为「复盘助手」，包名 `com.kph.lhb.ios`，最低 iOS 14，仅竖屏。安装包内置网页资源 `1.16.5`，当前通过热更新运行的最新网页资源为 **`1.18.2`**。
 
@@ -49,6 +49,7 @@ stock_youzi/
 ├─ web-version.json             网页资源版本号（1.18.2）与热更新文件清单
 ├─ screenshots/                 各功能界面截图（仅文档用途，不参与构建）
 ├─ build.sh                     macOS 编译 + ad-hoc 签名 + 打 ipa
+├─ android/                      Android 版（WebView 壳 + 内置 web/ 资源，见 android/README.md）
 └─ .github/workflows/build.yml  推送 main / 手动触发时自动构建 ipa
 ```
 
@@ -134,6 +135,16 @@ bash build.sh
 ## 怎么装
 
 TrollStore：把 ipa 传到手机（AirDrop / 文件 App / 直链），点开选「用 TrollStore 安装」即可。TrollStore 安装时会自行 ldid 签名，所以 ad-hoc 签的包也能装。
+
+## 安卓版（Android APK）
+
+安卓版与 iOS 版共用同一套 `web/` 页面代码，壳换成 Android WebView，网页资源直接打进 APK 的 `assets/web/`，**不依赖 GitHub 热更新**，没有 VPN 也能正常使用；同花顺 Key 同样只存本机，不写入安装包。
+
+- 要求：Android 7.0（API 24）及以上，安装包 `YouZiDongXiang-android.apk`
+- 获取：仓库 **Actions → Build Android APK** 下载 `YouZiDongXiang-android` 产物；或本地执行 `ANDROID_SDK_ROOT=/path/to/sdk bash android/build_android.sh`，产物在 `android/build/`
+- 与 iOS 版的差异：更新功能需重新打包安装（无网页热更新）；「我的 → 最新版本」由壳本地应答为安装包内置版本，断网 / 无 VPN 不会报错
+- 签名：固定自签密钥（不入库，仓库 Secrets 有加密备份），新版本可覆盖安装并保留股票池与 Key；详见 `android/README.md`
+- 内置网页资源版本与 `web/` 同步；修改 `web/` 后要把文件复制到 `android/app/src/main/assets/web/` 再打包
 
 ## 已知差异与限制
 
