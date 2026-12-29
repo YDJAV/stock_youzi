@@ -628,6 +628,7 @@
         }
         msg.style.display = 'none';
         renderTemp(wrap, state.temp || calcTemp(null, state, targetDate()));
+        if (window.__YZ_PULSE_TREND__) window.__YZ_PULSE_TREND__.render(wrap);
         renderProm(wrap, state.temp);
         renderMonitors(wrap);
         renderPools(wrap);

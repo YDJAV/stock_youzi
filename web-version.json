@@ -1,5 +1,5 @@
 {
-  "version": "1.18.4",
+  "version": "1.19.0",
   "files": [
     "index.html",
     "jquery.min.js",
@@ -11,6 +11,9 @@
     "ths.js",
     "ladder.js",
     "pulse.js",
+    "pulse-trend.js",
+    "pulse-history.json",
+    "hyparquet.min.js",
     "kline.js",
     "pool.js",
     "radar.js",
