@@ -142,18 +142,19 @@ TrollStore：把 ipa 传到手机（AirDrop / 文件 App / 直链），点开选
 
 ## 安卓版（Android APK）
 
-安卓版与 iOS 版共用同一套 `web/` 页面代码，壳换成 Android WebView，网页资源直接打进 APK 的 `assets/web/`，**不依赖 GitHub 热更新**，没有 VPN 也能正常使用；同花顺 Key 同样只存本机，不写入安装包。
+安卓版与 iOS 版共用同一套 `web/` 页面代码，壳换成 Android WebView，网页资源内置在 APK 的 `assets/web/` 作为兜底，**热更新走 Gitee**（仓库 `dongyyds/stock_youzi`，国内直连，无需 VPN / GitHub）：
 
 - 要求：Android 7.0（API 24）及以上，安装包 `YouZiDongXiang-android.apk`
 - 获取：仓库 **Actions → Build Android APK** 下载 `YouZiDongXiang-android` 产物；或本地执行 `ANDROID_SDK_ROOT=/path/to/sdk bash android/build_android.sh`，产物在 `android/build/`
-- 与 iOS 版的差异：更新功能需重新打包安装（无网页热更新）；「我的 → 最新版本」由壳本地应答为安装包内置版本，断网 / 无 VPN 不会报错
+- 更新机制：启动时后台拉取 Gitee 上的 `web-version.json`，线上版本更高就用原生 HTTP 下载全部页面文件到应用私有目录，**下次启动生效**并弹提示；下载失败或断网继续用内置资源，不影响打开
+- 与 iOS 版的差异：iOS 热更新源是 GitHub，安卓是 Gitee；两边都由同一份 `web/` 发布，每次更新同时推送 GitHub 与 Gitee 即可
+- 「我的 → 最新版本」由壳应答为启动时从 Gitee 查到的最新版本号（断网回退当前版本）；改网页功能不用重打包 APK，改安卓壳才需要
 - 签名：固定自签密钥（不入库，仓库 Secrets 有加密备份），新版本可覆盖安装并保留股票池与 Key；详见 `android/README.md`
-- 内置网页资源版本与 `web/` 同步；修改 `web/` 后要把文件复制到 `android/app/src/main/assets/web/` 再打包
 
 ## 已知差异与限制
 
 - 「通达信联动」（`tdxOpen`、`startTdxWatch`）依赖 UA 含 `TdxW` 的电脑版环境，手机端是死代码，未实现。
-- 热更新依赖可访问 `raw.githubusercontent.com`；若只下载了部分文件，页面会提示「资源不完整」，完全退出 App 重开即可补全。热更新内容无额外签名校验。
+- iOS 热更新依赖可访问 `raw.githubusercontent.com`；安卓热更新依赖 Gitee，均无需 VPN。若只下载了部分文件，页面会提示「资源不完整」，完全退出 App 重开即可补全。热更新内容无额外签名校验。
 - 股票 / 机构列表列比较多，首屏显示名称、涨幅、净额、连板（机构数），向右滑动看剩余列，顶部有提示条。
 - **口径差异**：同花顺官方强度统计（涨停 / 触及涨停 / 打开）与涨停池、跌停池的股票池统计范围不同，与其他行情软件的家数也可能略有出入，情绪页与三池底部已注明。
 - **异动解读**只在盘中 / 盘后生成，凌晨与开盘前通常为空，不是 Key 或网络问题；监管异动监控名单仅当日有效。

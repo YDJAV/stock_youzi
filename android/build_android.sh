@@ -21,6 +21,13 @@ OUT="build"
 KS="keystore/youzi.jks"
 KSPASS="youzi2026"
 
+# 打包前自动同步仓库根目录最新网页资源，避免内置资源落后于 web/
+WEB_SRC="$(cd .. && pwd)/web"
+if [ -d "$WEB_SRC" ]; then
+  mkdir -p "$SRC/assets/web"
+  cp -f "$WEB_SRC"/*.html "$WEB_SRC"/*.css "$WEB_SRC"/*.js "$SRC/assets/web/"
+fi
+
 if [ ! -f "$AJ" ] || [ ! -x "$BT/aapt2" ]; then
   echo "找不到 Android SDK（需要 platforms/android-34 与 build-tools/34.0.0），当前 SDK=$SDK" >&2
   exit 1
