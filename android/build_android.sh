@@ -89,8 +89,8 @@ echo "==> apksigner"
 "$BT/apksigner" sign \
   --ks "$KS" --ks-pass "pass:$KSPASS" --key-pass "pass:$KSPASS" \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-  --out "$OUT/YouZiDongXiang-android.apk" "$OUT/aligned.apk"
+  --out "$OUT/复盘助手-android.apk" "$OUT/aligned.apk"
 
-"$BT/apksigner" verify --verbose "$OUT/YouZiDongXiang-android.apk" | head -5
-ls -lh "$OUT/YouZiDongXiang-android.apk"
-echo "==> 完成：$OUT/YouZiDongXiang-android.apk"
+"$BT/apksigner" verify --verbose "$OUT/复盘助手-android.apk" | head -5
+ls -lh "$OUT/复盘助手-android.apk"
+echo "==> 完成：$OUT/复盘助手-android.apk"

@@ -52,5 +52,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: YouZiDongXiang-android
-          path: android/build/YouZiDongXiang-android.apk
+          name: 复盘助手-android
+          path: android/build/复盘助手-android.apk

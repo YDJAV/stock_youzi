@@ -42,7 +42,7 @@ android/
 ```bash
 # 打包脚本会自动把仓库根目录 web/ 下的网页资源同步到 assets/web/
 ANDROID_SDK_ROOT=/path/to/sdk bash android/build_android.sh
-# 产物：android/build/YouZiDongXiang-android.apk
+# 产物：android/build/复盘助手-android.apk
 ```
 
 脚本会自动从 `assets/web/app.js` 的 `WEB_VERSION` 读取版本号，并换算 `versionCode = 主*10000 + 次*100 + 修订`（如 1.18.4 → 11804），无需手改 Manifest。

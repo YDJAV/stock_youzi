@@ -144,8 +144,8 @@ TrollStore：把 ipa 传到手机（AirDrop / 文件 App / 直链），点开选
 
 安卓版与 iOS 版共用同一套 `web/` 页面代码，壳换成 Android WebView，网页资源内置在 APK 的 `assets/web/` 作为兜底，**热更新走 Gitee**（仓库 `dongyyds/stock_youzi`，国内直连，无需 VPN / GitHub）：
 
-- 要求：Android 7.0（API 24）及以上，安装包 `YouZiDongXiang-android.apk`
-- 获取：仓库 **Actions → Build Android APK** 下载 `YouZiDongXiang-android` 产物；或本地执行 `ANDROID_SDK_ROOT=/path/to/sdk bash android/build_android.sh`，产物在 `android/build/`
+- 要求：Android 7.0（API 24）及以上，安装包 `复盘助手-android.apk`
+- 获取：仓库 **Actions → Build Android APK** 下载 `复盘助手-android` 产物；或本地执行 `ANDROID_SDK_ROOT=/path/to/sdk bash android/build_android.sh`，产物在 `android/build/`
 - 更新机制：启动时后台拉取 Gitee 上的 `web-version.json`，线上版本更高就用原生 HTTP 下载全部页面文件到应用私有目录，**下次启动生效**并弹提示；下载失败或断网继续用内置资源，不影响打开
 - 与 iOS 版的差异：iOS 热更新源是 GitHub，安卓是 Gitee；两边都由同一份 `web/` 发布，每次更新同时推送 GitHub 与 Gitee 即可
 - 「我的 → 最新版本」由壳应答为启动时从 Gitee 查到的最新版本号（断网回退当前版本）；改网页功能不用重打包 APK，改安卓壳才需要
