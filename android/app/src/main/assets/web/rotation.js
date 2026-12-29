@@ -619,17 +619,25 @@
         };
         detail.appendChild(card);
 
-        /* 今日涨停梯队：同花顺反查真实归属，点行看 K 线 / 「+池」 */
+        var khost = el('div', 'rot-kembed');
+        detail.appendChild(khost);
+        embedIndexKline(khost, t);
+
+        /* 今日涨停梯队：同花顺反查真实归属，点行看 K 线 / 「+池」
+           排在板块K线之后；默认只展示前 6 只，可展开全部（展开后限高滚动），不让长梯队把K线挤到很后面 */
+        var LAD_PREVIEW = 6;
         if (t.ladder && t.ladder.length) {
             var lad = el('div', 'rot-ladder');
             lad.appendChild(el('div', 'rot-lad-t', '今日涨停梯队（同花顺反查 · ' + t.ladder.length + ' 只）'));
-            t.ladder.slice(0, 10).forEach(function (s) {
+            var ladList = el('div', 'rot-lad-list collapsed');
+            t.ladder.forEach(function (s) {
                 var row = el('div', 'rot-lad-row');
+                var reason = String(s.reason || '').trim();
                 row.innerHTML = '<b>' + esc(s.name || s.code) + '</b>' +
                     '<span class="lb">' + (s.boards || 1) + '板</span>' +
                     '<span class="tm">' + esc(s.time || '—') + '</span>' +
                     '<span class="sl">' + (s.seal ? (s.seal >= 1e8 ? (s.seal / 1e8).toFixed(2) + '亿' : (s.seal / 1e4).toFixed(0) + '万') : '—') + '</span>' +
-                    '<span class="rs">' + esc(String(s.reason || '').slice(0, 24)) + '</span>';
+                    '<span class="rs">' + esc(reason || '—') + '</span>';
                 var pool = el('span', 'rot-lad-pool', '＋池');
                 pool.onclick = function (ev) {
                     ev.stopPropagation();
@@ -641,14 +649,21 @@
                 row.onclick = function () {
                     if (window.__showKline) window.__showKline(s.code, s.name || s.code);
                 };
-                lad.appendChild(row);
+                ladList.appendChild(row);
             });
+            lad.appendChild(ladList);
+            if (t.ladder.length > LAD_PREVIEW) {
+                var more = el('div', 'rot-lad-more', '展开全部 ' + t.ladder.length + ' 只 ▾');
+                more.onclick = function () {
+                    var open = !ladList.classList.contains('open');
+                    ladList.classList.toggle('open', open);
+                    ladList.classList.toggle('collapsed', !open);
+                    more.textContent = open ? '收起（只看前 ' + LAD_PREVIEW + ' 只）▴' : '展开全部 ' + t.ladder.length + ' 只 ▾';
+                };
+                lad.appendChild(more);
+            }
             detail.appendChild(lad);
         }
-
-        var khost = el('div', 'rot-kembed');
-        detail.appendChild(khost);
-        embedIndexKline(khost, t);
 
         var tl = el('div', 'rot-timeline');
         tl.innerHTML = '<div class="rot-tl-title">近10日复盘（领涨股来自本地涨停快照，无快照日记 —）</div>';

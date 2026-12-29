@@ -394,13 +394,14 @@
                 ex.innerHTML = '<div class="rd-ex-t">今日涨停梯队（同花顺反查 · ' + ladder.length + ' 只）' +
                     (r.net ? ' · 龙虎净额 <b class="' + T.signClass(r.net) + '">' + T.fmtMoney(r.net) + '</b>' : '') + '</div>';
                 if (!ladder.length) ex.appendChild(el('div', 'rd-ex-none', '该板块今日无涨停标的，或题材反查尚未完成'));
-                ladder.slice(0, 12).forEach(function (s) {
+                ladder.forEach(function (s) {
                     var row = el('div', 'rd-ex-row');
+                    var reason = String(s.reason || '').trim();
                     row.innerHTML = '<b>' + esc(s.name || s.code) + '</b><span>' + s.code + '</span>' +
                         '<i class="rd-ex-b">' + (s.boards || 1) + '板</i>' +
                         '<span class="rd-ex-tm">' + esc(s.time || '—') + '</span>' +
                         '<span class="rd-ex-sl">' + money(s.seal) + '</span>' +
-                        '<span class="rd-ex-rs">' + esc(String(s.reason || '').slice(0, 22)) + '</span>';
+                        '<span class="rd-ex-rs">' + esc(reason || '—') + '</span>';
                     row.onclick = function (ev) {
                         ev.stopPropagation();
                         if (window.__showKline) window.__showKline(s.code, s.name || s.code);

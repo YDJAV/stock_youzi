@@ -555,7 +555,7 @@
                     if (s.is_st) tags += '<span class="pls-tag st">ST</span>';
                     if (s.is_new) tags += '<span class="pls-tag tm">新股</span>';
                     sub = '封板 ' + (s.limit_up_time || '—') + ' · 开板 ' + (s.open_times == null ? '—' : s.open_times) + ' 次' +
-                        (reason ? ' · ' + esc(reason.slice(0, 32)) : '');
+                        (reason ? ' · ' + esc(reason) : '');
                     rightSub = '封单 ' + fmtMoney(s.seal_money);
                 } else if (state.poolTab === 'brk') {
                     sub = '首封 ' + (s.first_seal_time || '—') + ' · 末封 ' + (s.last_seal_time || '—') +

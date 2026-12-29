@@ -79,7 +79,7 @@
 .pls-tag.lb { background: #3a1414; color: #ff8a80; border: 1px solid #6b2525; }
 .pls-tag.st { background: #2a2410; color: #ffd54f; border: 1px solid #5a4d1c; }
 .pls-tag.tm { background: #141c2a; color: #90caf9; border: 1px solid #263954; }
-.pls-r2 { margin-top: 3px; font-size: 10.5px; color: #8a8a8a; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pls-r2 { margin-top: 3px; font-size: 10.5px; color: #8a8a8a; line-height: 1.55; white-space: normal; word-break: break-word; }
 .pls-r2 .up { color: #ef5350; } .pls-r2 .dn { color: #26a69a; }
 .pls-right { flex: 0 0 74px; min-width: 0; text-align: right; align-self: flex-start; }
 .pls-pct { font-size: 13px; font-weight: bold; white-space: nowrap; }
