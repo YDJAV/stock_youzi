@@ -623,13 +623,14 @@
         if (t.ladder && t.ladder.length) {
             var lad = el('div', 'rot-ladder');
             lad.appendChild(el('div', 'rot-lad-t', '今日涨停梯队（同花顺反查 · ' + t.ladder.length + ' 只）'));
-            t.ladder.slice(0, 10).forEach(function (s) {
+            t.ladder.forEach(function (s) {
                 var row = el('div', 'rot-lad-row');
+                var reason = String(s.reason || '').trim();
                 row.innerHTML = '<b>' + esc(s.name || s.code) + '</b>' +
                     '<span class="lb">' + (s.boards || 1) + '板</span>' +
                     '<span class="tm">' + esc(s.time || '—') + '</span>' +
                     '<span class="sl">' + (s.seal ? (s.seal >= 1e8 ? (s.seal / 1e8).toFixed(2) + '亿' : (s.seal / 1e4).toFixed(0) + '万') : '—') + '</span>' +
-                    '<span class="rs">' + esc(String(s.reason || '').slice(0, 24)) + '</span>';
+                    '<span class="rs">' + esc(reason || '—') + '</span>';
                 var pool = el('span', 'rot-lad-pool', '＋池');
                 pool.onclick = function (ev) {
                     ev.stopPropagation();
