@@ -144,7 +144,7 @@
         state.loading = true;
         state.note = '正在核对近期历史数据…';
         paint();
-        var recent = state.days.slice(-30).map(function (r) { return r.date; });
+        var recent = state.days.slice(-15).map(function (r) { return r.date; });
         Promise.all([
             refreshBreadth().catch(function (e) { return { err: e }; }),
             refreshPools(recent.filter(function (day) {
@@ -353,7 +353,14 @@
     window.__YZ_PULSE_TREND__ = {
         render: function (container) {
             if (!container) return;
-            state.root = container;
+            /* 必须使用独立容器：pulse.js 每次 render 会重建整个 .pls-wrap，
+               若直接往外层容器 paint() 会把温度计 / 晋级率 / 三池一起清空 */
+            var holder = container.className === 'pt-holder' ? container : container.querySelector('.pt-holder');
+            if (!holder) {
+                holder = el('div', 'pt-holder');
+                container.appendChild(holder);
+            }
+            state.root = holder;
             if (!state.days.length) { loadCache(); loadBase(); }
             paint();
             if (THS.has()) refresh();

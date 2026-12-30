@@ -616,13 +616,18 @@
 
         var msg = el('div', 'hot-msg');
         wrap.appendChild(msg);
-        if (state.loading) { msg.innerHTML = '<span class="tp-hint">拉取同花顺情绪与三池数据…</span>'; root.appendChild(wrap); return; }
+        if (state.loading) {
+            msg.innerHTML = '<span class="tp-hint">拉取同花顺情绪与三池数据…</span>';
+            if (window.__YZ_PULSE_TREND__) window.__YZ_PULSE_TREND__.render(wrap);
+            root.appendChild(wrap); return;
+        }
         if (state.error) {
             msg.innerHTML = '<span class="tp-hint err">' + state.error + '</span>';
             var retry = el('div', 'kl-retry', '重试');
             retry.style.marginTop = '10px';
             retry.onclick = function () { window.__renderPulse(root, true); };
             msg.appendChild(retry);
+            if (window.__YZ_PULSE_TREND__) window.__YZ_PULSE_TREND__.render(wrap);
             root.appendChild(wrap);
             return;
         }
