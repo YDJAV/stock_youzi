@@ -1,10 +1,10 @@
-# 复盘助手 iOS 版（游资动向 · 网页版 1.19.1）
+# 复盘助手 iOS 版（游资动向 · 网页版 1.19.2）
 
 A 股短线 / 游资复盘工具，iOS 用 TrollStore 安装，另有 Android APK 版本。
 
 代码仓库：[GitHub](https://github.com/YDJAV/stock_youzi) · [Gitee](https://gitee.com/dongyyds/stock_youzi)（两边同步更新）
 
-最初是把安卓「游资动向 V6.11.72」的龙虎榜查看功能移植到 iPhone；现已扩展为集**龙虎榜、题材轮动、情绪温度计、三池与监管异动、全市场题材雷达、人气榜、连板天梯、K 线、股票池（明日计划）**于一体的复盘助手。App 显示名为「复盘助手」，包名 `com.kph.lhb.ios`，最低 iOS 14，仅竖屏。安装包内置网页资源 `1.16.5`，当前通过热更新运行的最新网页资源为 **`1.19.1`**。
+最初是把安卓「游资动向 V6.11.72」的龙虎榜查看功能移植到 iPhone；现已扩展为集**龙虎榜、题材轮动、情绪温度计、三池与监管异动、全市场题材雷达、人气榜、连板天梯、K 线、股票池（明日计划）**于一体的复盘助手。App 显示名为「复盘助手」，包名 `com.kph.lhb.ios`，最低 iOS 14，仅竖屏。安装包内置网页资源 `1.16.5`，当前通过热更新运行的最新网页资源为 **`1.19.2`**。
 
 ## 架构与思路
 
@@ -48,7 +48,7 @@ stock_youzi/
 │  ├─ pool.js                   股票池（明日计划）
 │  ├─ kline.js                  全屏 K 线浮层
 │  └─ app.js                    底部四模块导航、我的、导入导出、数据源自检、错误提示
-├─ web-version.json             网页资源版本号（1.19.1）与热更新文件清单
+├─ web-version.json             网页资源版本号（1.19.2）与热更新文件清单
 ├─ screenshots/                 各功能界面截图（仅文档用途，不参与构建）
 ├─ build.sh                     macOS 编译 + ad-hoc 签名 + 打 ipa
 ├─ android/                      Android 版（WebView 壳 + 内置 web/ 资源，见 android/README.md）
@@ -103,7 +103,7 @@ https://raw.githubusercontent.com/YDJAV/stock_youzi/main/web-version.json
 
 若 `version` 高于本地 `.version`，就按 `files` 列表逐个下载覆盖并重载页面。因此**只改 `web/` 下的文件时**，发布流程是：修改代码 → 递增 `web-version.json` 的 `version`、确保 `files` 包含所有变更文件 → 提交推送到 `main` → 手机完全退出 App 再打开即自动更新。若改了 `Sources/`、`Resources/` 或 `build.sh`，则必须重新构建并安装 ipa。
 
-当前 `web-version.json` 版本为 `1.19.1`，包含 `pulse.js` / `pulse-trend.js` / `pulse-history.json` / `hyparquet.min.js` / `pulse.css` / `radar.js` / `radar.css` / `ths.js` 等全部 19 个网页文件。
+当前 `web-version.json` 版本为 `1.19.2`，包含 `pulse.js` / `pulse-trend.js` / `pulse-history.json` / `hyparquet.min.js` / `pulse.css` / `radar.js` / `radar.css` / `ths.js` 等全部 19 个网页文件。
 
 ## 版本变更（网页资源）
 
@@ -120,6 +120,7 @@ https://raw.githubusercontent.com/YDJAV/stock_youzi/main/web-version.json
 | 1.18.4 | 轮动节奏卡涨停梯队置于板块K线之后，默认折叠前6只、可展开全部并限高滚动 |
 | 1.19.0 | 情绪页新增近 15/30 日涨跌停家数与全市场上涨家数走势图，含冰点/高潮标注与每日明细；历史基线随网页发布 + 同花顺近10日全市场日K增量更新 |
 | 1.19.1 | 修复走势图异步重绘清空情绪页容器导致晋级率/监管/三池偶发不显示；弱网或接口失败时历史走势图仍可见 |
+| 1.19.2 | 修复近两日涨跌停柱缺失（eachLimit 未收集结果、补拉日期仅取已有基线），静态历史基线补至 12-31，盘后自动补齐新交易日 |
 
 ## 怎么出 ipa（不需要 Mac）
 

@@ -25,6 +25,7 @@
         sel: '',           /* 选中的日期 */
         loading: false,
         refreshed: false,
+        refreshedAt: 0,
         note: '',
         root: null
     };
@@ -130,41 +131,74 @@
     /* 官方历史涨跌停池总数（只需补基线之后或缺失的交易日） */
     function refreshPools(dates) {
         if (!dates.length) return Promise.resolve([]);
+        /* T.eachLimit 不收集 worker 返回值，需自行累积结果 */
+        var out = [];
         return T.eachLimit(dates, 2, function (day) {
             var ms = Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) - 8 * 3600000;
             return Promise.all([
                 THS.get('/api/a-share/special-data/limit-up-pool?date_ms=' + ms + '&page=1&size=1', 15000, 0).then(function (d) { return (d && d.pagination && d.pagination.total); }).catch(function () { return null; }),
                 THS.get('/api/a-share/special-data/limit-down-pool?date_ms=' + ms + '&page=1&size=1', 15000, 0).then(function (d) { return (d && d.pagination && d.pagination.total); }).catch(function () { return null; })
-            ]).then(function (r) { return { date: day, zt: r[0], dt: r[1] }; });
-        }).then(function (list) { return list.filter(function (x) { return x.zt != null || x.dt != null; }); });
+            ]).then(function (r) {
+                if (r[0] != null || r[1] != null) out.push({ date: day, zt: r[0], dt: r[1] });
+            });
+        }).then(function () { return out; });
+    }
+
+    /* 最近交易日清单（日历接口失败时退回最近4个自然日兜底） */
+    function recentCalendar() {
+        return THS.get('/api/a-share/calendar/trading-days', 12000, 0).then(function (d) {
+            var days = ((d && d.item) || []).map(function (x) {
+                var s = String(x && x.date || '');
+                if (/^\d{8}$/.test(s)) return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+                return x && x.date_ms ? THS.msToDate(x.date_ms) : '';
+            }).filter(function (s) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }).sort();
+            return days.length ? days.slice(-20) : [];
+        }).catch(function () { return []; });
     }
 
     function refresh() {
-        if (state.loading || state.refreshed || !THS.has()) return;
+        if (state.loading || !THS.has()) return;
+        /* 最近2个交易日若缺少涨跌停数则不受刷新冷却限制，保证盘后能补上 */
+        var tail = state.days.slice(-2);
+        var tailMissing = tail.length && tail.some(function (r) { return r.zt == null || r.dt == null; });
+        if (state.refreshed && !tailMissing && Date.now() - state.refreshedAt < 300000) return;
         state.loading = true;
         state.note = '正在核对近期历史数据…';
         paint();
-        var recent = state.days.slice(-15).map(function (r) { return r.date; });
         Promise.all([
             refreshBreadth().catch(function (e) { return { err: e }; }),
-            refreshPools(recent.filter(function (day) {
+            recentCalendar()
+        ]).then(function (res) {
+            var breadth = Array.isArray(res[0]) ? res[0] : null;
+            if (breadth) merge(breadth);
+            /* 候选日期 = 交易日历 + 现有数据日期 + 最近4个自然日（防日历未覆盖今天） */
+            var pool = {};
+            (res[1] || []).concat(state.days.map(function (r) { return r.date; })).forEach(function (d) { if (d) pool[d] = 1; });
+            for (var i = 0; i < 4; i++) {
+                pool[new Date(Date.now() + 8 * 3600000 - i * 86400000).toISOString().slice(0, 10)] = 1;
+            }
+            var recent = Object.keys(pool).sort().slice(-20);
+            var need = recent.filter(function (day) {
                 var r = null;
                 state.days.forEach(function (x) { if (x.date === day) r = x; });
                 return !r || r.zt == null || r.dt == null || (state.generated && day > state.generated);
-            }))
-        ]).then(function (res) {
-            if (Array.isArray(res[0])) merge(res[0]);
-            merge(res[1]);
-            if (!res[0] || res[0].err) state.note = '线上日K未能更新，已显示仓库历史基线';
-            else state.note = '';
-            state.refreshed = true;
-            state.loading = false;
-            save();
-            paint();
+            });
+            return refreshPools(need).then(function (list) {
+                /* 非交易日（节假日/周末）接口可能返回0，忽略以免画出0值空柱 */
+                merge((list || []).filter(function (x) { return (x.zt || 0) > 0 || (x.dt || 0) > 0; }));
+                state.note = breadth ? '' : '线上日K未能更新，已显示仓库历史基线';
+                state.refreshed = true;
+                state.refreshedAt = Date.now();
+                state.loading = false;
+                save();
+                paint();
+            });
         }, function () {
             state.note = '线上历史数据暂不可用，已显示仓库历史基线';
             state.loading = false;
             state.refreshed = true;
+            state.refreshedAt = Date.now();
             paint();
         });
     }
@@ -259,7 +293,11 @@
             s += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (sel || isT ? 3.2 : 2) + '" fill="' + mark + '" stroke="#121212" stroke-width="0.8" data-date="' + r.date + '"/>';
             if (r === ice && r.up != null) s += '<text x="' + cx.toFixed(1) + '" y="' + Math.min(top + plotH - 2, cy + 12).toFixed(1) + '" text-anchor="middle" font-size="8" font-weight="bold" fill="#4dd0e1" data-date="' + r.date + '">冰点</text>';
             if (r === peak && r.up != null && r !== ice) s += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(top + 8, cy - 7).toFixed(1) + '" text-anchor="middle" font-size="8" font-weight="bold" fill="#ef5350" data-date="' + r.date + '">高潮</text>';
-            if (isT) s += '<text x="' + (cx - 5).toFixed(1) + '" y="' + Math.max(top + 8, cy - 8).toFixed(1) + '" text-anchor="end" font-size="8.5" font-weight="bold" fill="#ffb74d" data-date="' + r.date + '">' + r.up + '</text>';
+            if (isT) {
+                /* 今日若同时是极值，数值避开「冰点/高潮」标注 */
+                var ny = (r === ice) ? Math.max(top + 8, cy - 8) : Math.min(top + plotH - 4, cy + 13);
+                s += '<text x="' + (cx - 5).toFixed(1) + '" y="' + ny.toFixed(1) + '" text-anchor="end" font-size="8.5" font-weight="bold" fill="#ffb74d" data-date="' + r.date + '">' + r.up + '</text>';
+            }
             if (i === n - 1 || (i % (n <= 15 ? 2 : 4) === 0 && i < n - 2)) {
                 s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="middle" font-size="8" fill="' + (isT ? '#ffb74d' : '#6c6c6c') + '" data-date="' + r.date + '">' + md(r.date) + '</text>';
             }

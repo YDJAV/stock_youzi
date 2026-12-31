@@ -9,7 +9,7 @@
 - 名称：**复盘助手**（App 显示名；安装包 `复盘助手-android.apk` / `YouZiDongXiang.ipa`）
 - 业务：A 股短线 / 游资复盘助手；原生薄壳 + `web/` 网页业务，改功能主要改 `web/`，热更新生效
 - 包名：iOS `com.kph.lhb.ios`（TrollStore 安装，最低 iOS 14）；Android `com.kph.lhb.android`（minSdk 24，target 34）
-- 当前网页版本：**1.19.1**（以 `web-version.json` 的 `version` 为准）
+- 当前网页版本：**1.19.2**（以 `web-version.json` 的 `version` 为准）
 
 ## 2. 仓库与凭证（关键）
 
@@ -74,6 +74,8 @@
 | 启动默认题材页顶部露出龙虎榜页签/日期栏 | `mobile.js` 异步创建 `#mHead` 晚于 `app.js` 隐藏逻辑；`applyHeader` 持续校正 + 预先隐藏 |
 | 涨停梯队/原因被截断 | 去掉数量限制和字数截断；涨停多时用默认折叠 6 只 + 展开限高滚动，避免把 K 线挤后 |
 | **走势图异步重绘清空整个情绪页**（1.19.1 已修） | 走势图必须用独立容器 `.pt-holder`，绝不与 `.pls-wrap` 共用；异步重绘只动自己 |
+| `T.eachLimit` 不收集 worker 返回值 | 需要累积结果时自行维护数组，勿对 `eachLimit().then(list => list.filter(...))` 取值；否则在线补拉涨跌停池静默失败 |
+| 新交易日走势图涨跌停柱缺失 | 补拉日期不能只取 `state.days` 已有日期（静态基线会滞后）；须结合交易日历 + 最近自然日兜底，且盘后允许绕过刷新冷却 |
 | 克隆后无关文件 CRLF 脏 diff | 选择性暂存，勿全量 `git add -A` |
 
 ## 6. 变更本文件
